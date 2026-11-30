@@ -18,6 +18,24 @@ body {
   padding: max(1rem, env(safe-area-inset-top)) max(.75rem, env(safe-area-inset-right))
     max(1rem, env(safe-area-inset-bottom)) max(.75rem, env(safe-area-inset-left));
 }
+:root:fullscreen, :root:fullscreen body {
+  block-size: 100%;
+  min-block-size: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+:root:fullscreen body { grid-template-rows: minmax(0, 1fr); }
+:fullscreen .instrument {
+  display: grid;
+  min-block-size: 0;
+  max-block-size: 100%;
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+:fullscreen .settings {
+  min-block-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 button, input, select { font: inherit; }
 button {
   min-height: 44px;
@@ -92,7 +110,7 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
 .key[data-row="2"] { background: #5a405f; }
 .key[data-row="4"] { background: #493e65; }
 .key.selected { border-color: var(--accent); }
-.key.active, .sharp[aria-pressed="true"], #hold[aria-pressed="true"] {
+.key.active, .sharp[aria-pressed="true"], #hold[aria-pressed="true"], .segments [aria-pressed="true"] {
   color: #231b25;
   background: var(--accent);
   border-color: var(--accent);
@@ -108,7 +126,12 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
   border-radius: .75rem;
 }
 .harp-section h2 { font-size: .9rem; font-weight: 550; margin: 0 0 .5rem; color: var(--muted); }
-.harp { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: .16rem; min-height: 5.5rem; }
+.harp {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: .16rem;
+  min-height: 5.5rem;
+}
 .string {
   position: relative;
   min-width: 0;
@@ -145,20 +168,48 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
 .settings label { display: grid; gap: .25rem; font-size: .875rem; }
 .settings select { min-width: 0; max-width: 100%; min-height: 2.75rem; }
 .mode-control { width: min(100%, 16rem); }
+.segments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
+.segments button { padding: .35rem .5rem; }
+.preset { margin: 0; font-size: .875rem; color: var(--muted); }
+.preset strong { color: #fff2e2; }
 input[type="range"] { accent-color: var(--accent); width: 100%; min-height: 1.55rem; margin: 0; }
 .midi p { margin: 0; color: var(--muted); font-size: .875rem; }
 .midi p:empty { display: none; }
 .clock-monitor { display: grid; width: fit-content; margin-top: .5rem; gap: .25rem; }
 .clock-monitor progress { width: 100%; accent-color: var(--accent); }
 .clock-monitor small { color: var(--muted); }
-@media (min-width: 640px) {
-  .playing-area { grid-template-columns: minmax(0, 3fr) minmax(8rem, 1fr); }
-  .harp { grid-template-columns: 1fr; grid-template-rows: repeat(12, minmax(0, 1fr)); min-height: 15rem; }
-  .string::after { inset: calc(50% - 1px) .55rem; }
+.playing-area[data-harp-axis="vertical"] { grid-template-columns: minmax(0, 3fr) minmax(8rem, 1fr); }
+.playing-area[data-harp-axis="vertical"] .harp {
+  grid-template-columns: 1fr;
+  grid-template-rows: repeat(12, minmax(0, 1fr));
+  min-height: 15rem;
 }
-@media (max-height: 520px) and (min-width: 640px) {
+.playing-area[data-harp-axis="vertical"] .string::after { inset: calc(50% - 1px) .55rem; }
+@media (any-pointer: coarse) {
+  :root:fullscreen body {
+    padding-inline: max(1rem, calc(env(safe-area-inset-left) + .5rem))
+      max(1rem, calc(env(safe-area-inset-right) + .5rem));
+  }
+  .harp-section { min-inline-size: 0; }
+}
+@media (max-height: 520px) and (min-width: 500px) {
   .masthead, .settings, .sections { padding-block: .35rem; }
   .playing-area { padding-block: .45rem; }
+  .playing-area[data-harp-axis="horizontal"] {
+    grid-template-columns: minmax(0, 3fr) minmax(8rem, 2fr);
+  }
   .display { min-height: 3.25rem; padding-block: .25rem; }
-  .harp { min-height: 0; }
+  .playing-area[data-harp-axis="vertical"] .harp { min-height: 0; }
+}
+@media (max-height: 380px) and (min-width: 500px) {
+  :root:fullscreen body {
+    padding-block: max(.5rem, env(safe-area-inset-top)) max(.5rem, env(safe-area-inset-bottom));
+  }
+  .masthead, .sections { padding-block: .2rem; }
+  .playing-area { padding-block: .3rem; }
+  .chords { grid-template-columns: minmax(0, 1fr) auto; gap: .35rem; }
+  .chords .display { min-height: 44px; }
+  .chords .display output { font-size: 1.45rem; }
+  .chords .matrix { grid-column: 1 / -1; grid-row: 2; gap: .25rem; }
+  .chord-footer p { display: none; }
 }

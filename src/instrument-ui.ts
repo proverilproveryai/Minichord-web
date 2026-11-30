@@ -12,6 +12,7 @@ function element<T extends HTMLElement>(id: string): T {
 export function mountInstrument(): { silence: () => void; openChords: () => void } {
   const matrix = element('matrix');
   const harp = element('harp');
+  const playingArea = element('panel-chords');
   const sharp = element<HTMLButtonElement>('sharp');
   const hold = element<HTMLButtonElement>('hold');
   const harmony = element<HTMLOutputElement>('harmony');
@@ -130,16 +131,23 @@ export function mountInstrument(): { silence: () => void; openChords: () => void
   updateHarmonyDisplay();
 
   const wide = window.matchMedia('(min-width: 640px)');
+  const touchCapable = window.matchMedia('(any-pointer: coarse)');
+
+  function updateHarpAxis(): void {
+    playingArea.dataset.harpAxis = wide.matches && !touchCapable.matches ? 'vertical' : 'horizontal';
+  }
+  updateHarpAxis();
 
   function stringIndex(event: PointerEvent): number {
     const rect = harp.getBoundingClientRect();
-    const outside = wide.matches
+    const vertical = playingArea.dataset.harpAxis === 'vertical';
+    const outside = vertical
       ? event.clientX < rect.left || event.clientX >= rect.right
       : event.clientY < rect.top || event.clientY >= rect.bottom;
     if (outside) return -2;
-    const extent = wide.matches ? rect.height : rect.width;
+    const extent = vertical ? rect.height : rect.width;
     if (!extent) return -2;
-    const distance = wide.matches ? event.clientY - rect.top : event.clientX - rect.left;
+    const distance = vertical ? event.clientY - rect.top : event.clientX - rect.left;
     return Math.max(-1, Math.min(STRING_COUNT, Math.floor(distance * STRING_COUNT / extent)));
   }
 
@@ -181,6 +189,9 @@ export function mountInstrument(): { silence: () => void; openChords: () => void
     moveHarp(event);
   });
   harp.addEventListener('pointermove', moveHarp);
+  harp.addEventListener('touchmove', event => {
+    if (event.cancelable) event.preventDefault();
+  }, { passive: false });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
     harp.addEventListener(type, event => {
       if (!activeStrings.delete(event.pointerId)) return;
@@ -251,7 +262,12 @@ export function mountInstrument(): { silence: () => void; openChords: () => void
   window.addEventListener('blur', silence);
   window.screen.orientation?.addEventListener('change', silence);
   window.matchMedia('(orientation: landscape)').addEventListener('change', silence);
-  wide.addEventListener('change', silence);
+  for (const media of [wide, touchCapable]) {
+    media.addEventListener('change', () => {
+      updateHarpAxis();
+      silence();
+    });
+  }
 
   hold.addEventListener('click', () => {
     if (instrument.hold) silence();
@@ -259,25 +275,35 @@ export function mountInstrument(): { silence: () => void; openChords: () => void
     hold.setAttribute('aria-pressed', String(instrument.hold));
   });
 
-  const synthMode = element<HTMLSelectElement>('synth-mode');
+  const synthMode = element('synth-mode');
   const partTargets = {
-    chord: element<HTMLSelectElement>('chord-synth'),
-    harp: element<HTMLSelectElement>('harp-synth'),
+    chord: element('chord-synth'),
+    harp: element('harp-synth'),
   };
+  const activeChoice = (group: HTMLElement) =>
+    group.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.dataset.value;
+
   function applySynthRoutes(): void {
-    const split = synthMode.value === 'two';
+    const split = activeChoice(synthMode) === 'two';
     element('synth-B-settings').hidden = !split;
     for (const part of ['chord', 'harp'] as const) {
-      element(part + '-synth-setting').hidden = !split;
-      const target = split && partTargets[part].value === 'B' ? 'B' : 'A';
+      partTargets[part].hidden = !split;
+      const target = split && activeChoice(partTargets[part]) === 'B' ? 'B' : 'A';
       synth.setRoute(part, target);
     }
   }
-  synthMode.addEventListener('change', applySynthRoutes);
+  for (const group of [synthMode, partTargets.chord, partTargets.harp]) {
+    const choices = group.querySelectorAll('button');
+    for (const choice of choices) {
+      choice.addEventListener('click', () => {
+        for (const button of choices) button.setAttribute('aria-pressed', String(button === choice));
+        applySynthRoutes();
+      });
+    }
+  }
   for (const part of ['chord', 'harp'] as const) {
     const slider = element<HTMLInputElement>(part + '-volume');
     slider.addEventListener('input', () => synth.setVolume(part, slider.valueAsNumber / 100));
-    partTargets[part].addEventListener('change', applySynthRoutes);
   }
   for (const slot of ['A', 'B'] as const) {
     const slider = element<HTMLInputElement>('synth-' + slot + '-volume');

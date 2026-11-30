@@ -43,35 +43,38 @@
         </section>
       </section>
       <section id="panel-synths" class="settings" role="tabpanel" aria-labelledby="tab-synths" hidden>
-        <label class="mode-control">Внутренние синтезаторы
-          <select id="synth-mode">
-            <option value="one">Один</option>
-            <option value="two">Два</option>
-          </select>
-        </label>
+        <fieldset class="mode-control">
+          <legend>Внутренние синтезаторы</legend>
+          <div class="segments" id="synth-mode">
+            <button type="button" data-value="one" aria-pressed="false">Один</button>
+            <button type="button" data-value="two" aria-pressed="true">Два</button>
+          </div>
+        </fieldset>
         <div class="settings-grid">
           <fieldset>
             <legend>Аккорды</legend>
-            <label id="chord-synth-setting" hidden>Синтезатор
-              <select id="chord-synth"><option value="A">A</option><option value="B">B</option></select>
-            </label>
+            <div class="segments" id="chord-synth" role="group" aria-label="Синтезатор аккордов">
+              <button type="button" data-value="A" aria-pressed="true">A</button>
+              <button type="button" data-value="B" aria-pressed="false">B</button>
+            </div>
             <label>Громкость <input id="chord-volume" type="range" min="0" max="100" value="55"></label>
           </fieldset>
           <fieldset>
             <legend>Арфа</legend>
-            <label id="harp-synth-setting" hidden>Синтезатор
-              <select id="harp-synth"><option value="A">A</option><option value="B" selected>B</option></select>
-            </label>
+            <div class="segments" id="harp-synth" role="group" aria-label="Синтезатор арфы">
+              <button type="button" data-value="A" aria-pressed="false">A</button>
+              <button type="button" data-value="B" aria-pressed="true">B</button>
+            </div>
             <label>Громкость <input id="harp-volume" type="range" min="0" max="100" value="80"></label>
           </fieldset>
           <fieldset>
             <legend>Синтезатор A</legend>
-            <label>Пресет <select id="synth-A-preset"><option value="test">Тестовый</option></select></label>
+            <p class="preset">Пресет <strong>Тестовый</strong></p>
             <label>Уровень выхода <input id="synth-A-volume" type="range" min="0" max="100" value="100"></label>
           </fieldset>
-          <fieldset id="synth-B-settings" hidden>
+          <fieldset id="synth-B-settings">
             <legend>Синтезатор B</legend>
-            <label>Пресет <select id="synth-B-preset"><option value="test">Тестовый</option></select></label>
+            <p class="preset">Пресет <strong>Тестовый</strong></p>
             <label>Уровень выхода <input id="synth-B-volume" type="range" min="0" max="100" value="100"></label>
           </fieldset>
         </div>

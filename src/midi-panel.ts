@@ -112,6 +112,7 @@ export function setupMidiPanel(silence: () => void): MidiOutput {
 
   for (const part of PARTS) {
     for (let channel = 1; channel <= 16; channel++) channels[part].add(new Option(String(channel), String(channel)));
+    channels[part].value = part === 'chord' ? '1' : '2';
     channels[part].addEventListener('change', () => applyRoute(part));
     ports[part].addEventListener('change', () => applyRoute(part));
   }
