@@ -10,6 +10,10 @@ type NativeWindow = Window & {
   minichordSuspend?: () => void;
 };
 
+export function hasNativeMidi(): boolean {
+  return Boolean((window as NativeWindow).webkit?.messageHandlers?.minichord);
+}
+
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const selected = <P extends MIDIPort>(ports: ReadonlyMap<string, P> | undefined, id: string) => {
   const port = ports?.get(id);

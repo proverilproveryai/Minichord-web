@@ -1,13 +1,18 @@
 import type { NoteEvent, Part } from './instrument.ts';
 
 type Voice = { oscillator: OscillatorNode; releaseGain: GainNode; startedAt: number };
+export type SynthSlot = 'A' | 'B';
 
 export class Synth {
   private context?: AudioContext;
   private buses?: Record<Part, GainNode>;
+  private outputs?: Record<SynthSlot, GainNode>;
+  private sends?: Record<Part, Record<SynthSlot, GainNode>>;
   private voices = new Map<string, Voice>();
   private sounding = new Set<Voice>();
   private readonly levels: Record<Part, number> = { chord: 0.55, harp: 0.8 };
+  private readonly outputLevels: Record<SynthSlot, number> = { A: 1, B: 1 };
+  private readonly routes: Record<Part, SynthSlot> = { chord: 'A', harp: 'A' };
 
   onStateChange?: (state: AudioContextState) => void;
 
@@ -42,6 +47,22 @@ export class Synth {
     if (bus && this.context) bus.gain.setTargetAtTime(volume, this.context.currentTime, 0.015);
   }
 
+  setOutputLevel(slot: SynthSlot, level: number): void {
+    this.outputLevels[slot] = level;
+    const output = this.outputs?.[slot];
+    if (output && this.context) output.gain.setTargetAtTime(level, this.context.currentTime, 0.015);
+  }
+
+  setRoute(part: Part, target: SynthSlot): void {
+    if (this.routes[part] === target) return;
+    this.routes[part] = target;
+    const sends = this.sends?.[part];
+    if (!sends || !this.context) return;
+    const now = this.context.currentTime;
+    sends.A.gain.setTargetAtTime(Number(target === 'A'), now, 0.015);
+    sends.B.gain.setTargetAtTime(Number(target === 'B'), now, 0.015);
+  }
+
   play(events: readonly NoteEvent[], delay = 0): void {
     if (!this.context) return;
     for (const event of events) {
@@ -61,13 +82,28 @@ export class Synth {
     const limiter = context.createDynamicsCompressor();
     limiter.threshold.value = -14;
     limiter.connect(context.destination);
-    const chord = context.createGain();
-    const harp = context.createGain();
-    chord.gain.value = this.levels.chord;
-    harp.gain.value = this.levels.harp;
-    chord.connect(limiter);
-    harp.connect(limiter);
-    this.buses = { chord, harp };
+    const outputs = { A: context.createGain(), B: context.createGain() };
+    for (const slot of ['A', 'B'] as const) {
+      outputs[slot].gain.value = this.outputLevels[slot];
+      outputs[slot].connect(limiter);
+    }
+    const buses = { chord: context.createGain(), harp: context.createGain() };
+    const sends = {
+      chord: { A: context.createGain(), B: context.createGain() },
+      harp: { A: context.createGain(), B: context.createGain() },
+    };
+    for (const part of ['chord', 'harp'] as const) {
+      buses[part].gain.value = this.levels[part];
+      for (const slot of ['A', 'B'] as const) {
+        const send = sends[part][slot];
+        send.gain.value = Number(this.routes[part] === slot);
+        buses[part].connect(send);
+        send.connect(outputs[slot]);
+      }
+    }
+    this.outputs = outputs;
+    this.buses = buses;
+    this.sends = sends;
     this.context = context;
     context.addEventListener('statechange', () => {
       if (this.context === context) this.onStateChange?.(context.state);

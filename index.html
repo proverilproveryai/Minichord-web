@@ -4,42 +4,81 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#231b25">
-  <meta name="description" content="Сенсорный инструмент с аккордами и арфой для iPhone и iPad.">
+  <meta name="description" content="Сенсорный браузерный инструмент с аккордами и арфой.">
   <title>Minichord Web</title>
 </head>
 <body>
-  <main class="instrument">
-    <header class="masthead">
-      <h1>Minichord <span>Web</span></h1>
-      <button type="button" id="audio">Включить звук</button>
-    </header>
-    <div class="playing-area">
-      <section class="chords" aria-label="Аккорды">
-        <div class="display">
-          <div><span>Аккорд</span><output id="harmony">C</output></div>
-          <div class="playback-controls">
-            <button type="button" id="hold" aria-pressed="false">Удержание</button>
-            <button type="button" id="silence">Заглушить всё</button>
+  <main class="entry" id="entry">
+    <h1>Minichord <span>Web</span></h1>
+    <button type="button" class="primary" id="enter-fullscreen">Развернуть на весь экран</button>
+    <p id="fullscreen-status" role="status" hidden></p>
+  </main>
+
+  <template id="instrument-template">
+    <main class="instrument">
+      <header class="masthead">
+        <h1>Minichord <span>Web</span></h1>
+        <button type="button" class="primary" id="audio">Включить звук</button>
+      </header>
+      <div class="sections" role="tablist" aria-label="Разделы инструмента">
+        <button type="button" id="tab-chords" role="tab" aria-controls="panel-chords" aria-selected="true">Аккорды</button>
+        <button type="button" id="tab-synths" role="tab" aria-controls="panel-synths" aria-selected="false" tabindex="-1">Синтезаторы</button>
+        <button type="button" id="tab-connection" role="tab" aria-controls="panel-connection" aria-selected="false" tabindex="-1">Подключение</button>
+      </div>
+      <section id="panel-chords" class="playing-area" role="tabpanel" aria-labelledby="tab-chords">
+        <div class="chords">
+          <div class="display">
+            <div><span>Аккорд</span><output id="harmony">C</output></div>
+            <button type="button" id="hold" aria-pressed="false">Hold</button>
+          </div>
+          <div id="matrix" class="matrix" role="group" aria-label="Кнопки аккордов"></div>
+          <div class="chord-footer">
+            <button type="button" id="sharp" class="sharp" aria-label="Повысить на полутон" aria-pressed="false">♯</button>
+            <p>Сочетайте кнопки одного столбца, чтобы менять тип аккорда. Кнопка другого столбца подменяет основной тон.</p>
           </div>
         </div>
-        <div id="matrix" class="matrix" role="group" aria-label="Кнопки аккордов"></div>
-        <div class="chord-footer">
-          <button type="button" id="sharp" class="sharp" aria-label="Повысить на полутон" aria-pressed="false">♯</button>
-          <p>Сочетайте кнопки одного столбца, чтобы менять тип аккорда. Кнопка другого столбца подменяет основной тон.</p>
+        <section class="harp-section" aria-labelledby="harp-title">
+          <h2 id="harp-title">Арфа</h2>
+          <div class="harp" id="harp"></div>
+        </section>
+      </section>
+      <section id="panel-synths" class="settings" role="tabpanel" aria-labelledby="tab-synths" hidden>
+        <label class="mode-control">Внутренние синтезаторы
+          <select id="synth-mode">
+            <option value="one">Один</option>
+            <option value="two">Два</option>
+          </select>
+        </label>
+        <div class="settings-grid">
+          <fieldset>
+            <legend>Аккорды</legend>
+            <label id="chord-synth-setting" hidden>Синтезатор
+              <select id="chord-synth"><option value="A">A</option><option value="B">B</option></select>
+            </label>
+            <label>Громкость <input id="chord-volume" type="range" min="0" max="100" value="55"></label>
+          </fieldset>
+          <fieldset>
+            <legend>Арфа</legend>
+            <label id="harp-synth-setting" hidden>Синтезатор
+              <select id="harp-synth"><option value="A">A</option><option value="B" selected>B</option></select>
+            </label>
+            <label>Громкость <input id="harp-volume" type="range" min="0" max="100" value="80"></label>
+          </fieldset>
+          <fieldset>
+            <legend>Синтезатор A</legend>
+            <label>Пресет <select id="synth-A-preset"><option value="test">Тестовый</option></select></label>
+            <label>Уровень выхода <input id="synth-A-volume" type="range" min="0" max="100" value="100"></label>
+          </fieldset>
+          <fieldset id="synth-B-settings" hidden>
+            <legend>Синтезатор B</legend>
+            <label>Пресет <select id="synth-B-preset"><option value="test">Тестовый</option></select></label>
+            <label>Уровень выхода <input id="synth-B-volume" type="range" min="0" max="100" value="100"></label>
+          </fieldset>
         </div>
       </section>
-      <section class="harp-section" aria-labelledby="harp-title">
-        <h2 id="harp-title">Арфа</h2>
-        <div class="harp" id="harp"></div>
-      </section>
-    </div>
-    <footer class="settings">
-      <label>Аккорды <input id="chord-volume" type="range" min="0" max="100" value="55"></label>
-      <label>Арфа <input id="harp-volume" type="range" min="0" max="100" value="80"></label>
-      <details class="midi">
-        <summary>MIDI</summary>
+      <section id="panel-connection" class="settings midi" role="tabpanel" aria-labelledby="tab-connection" hidden>
         <button type="button" id="midi-enable">Подключить MIDI</button>
-        <div id="midi-routes" class="midi-routes" hidden>
+        <div id="midi-routes" class="settings-grid midi-routes" hidden>
           <fieldset><legend>Аккорды</legend>
             <label id="chord-destination">Выход <select id="chord-port"></select></label>
             <label>Канал <select id="chord-channel"></select></label>
@@ -56,9 +95,9 @@
           <progress id="clock-phase" aria-label="Позиция в доле" max="1" value="0"></progress>
           <small id="clock-stats"></small>
         </div>
-      </details>
-    </footer>
-  </main>
+      </section>
+    </main>
+  </template>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
