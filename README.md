@@ -4,7 +4,7 @@
 
 ## Запуск и публикация
 
-Требуется Node.js 22.18+ в ветке 22 или более новая LTS.
+Рекомендуется Node.js 24, как в GitHub Actions. Поддерживаются также Node.js 22.18+ в ветке 22 и версии новее 24. В macOS с установленным nvm выполните `nvm install` и `nvm use` из корня репозитория. `node -v` должен показать версию 24.x. [nvm](https://github.com/nvm-sh/nvm#nvmrc) · [Установщик Node.js](https://nodejs.org/en/download)
 
 ```sh
 npm ci
@@ -31,10 +31,11 @@ npm run preview
 
 ## BLE MIDI с Ableton Live
 
-Для установки оболочки нужны macOS, Xcode и устройство с iOS или iPadOS 16+. На Mac из корня репозитория выполните:
+Для установки оболочки нужны macOS, Xcode и устройство с iOS или iPadOS 16+. В том же окне терминала, где выбран Node.js 24, выполните команды из корня репозитория.
 
 ```sh
 npm ci
+npm test
 npm run build:ios
 xcodebuild -project ios/Minichord.xcodeproj -target Minichord -sdk iphoneos CODE_SIGNING_ALLOWED=NO build
 ```

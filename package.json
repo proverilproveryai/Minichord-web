@@ -3,9 +3,14 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": "^22.18.0 || >=24.0.0"
+  },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
+    "prebuild": "node scripts/check-node.mjs",
     "build": "tsc --noEmit && vite build --base ./",
+    "pretest": "node scripts/check-node.mjs",
     "test": "node --test tests/*.test.ts",
     "preview": "vite preview --host 0.0.0.0",
     "build:ios": "npm run build && node scripts/prepare-ios.mjs"
