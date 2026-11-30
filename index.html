@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#231b25">
+  <meta name="description" content="Сенсорный инструмент с аккордами и арфой для iPhone и iPad.">
+  <title>Minichord Web</title>
+</head>
+<body>
+  <main class="instrument">
+    <header class="masthead">
+      <h1>Minichord <span>Web</span></h1>
+      <button type="button" id="audio">Включить звук</button>
+    </header>
+    <div class="playing-area">
+      <section class="chords" aria-label="Аккорды">
+        <div class="display">
+          <div><span>Аккорд</span><output id="harmony">C</output></div>
+          <div class="playback-controls">
+            <button type="button" id="hold" aria-pressed="false">Удержание</button>
+            <button type="button" id="silence">Заглушить всё</button>
+          </div>
+        </div>
+        <div id="matrix" class="matrix" role="group" aria-label="Кнопки аккордов"></div>
+        <div class="chord-footer">
+          <button type="button" id="sharp" class="sharp" aria-label="Повысить на полутон" aria-pressed="false">♯</button>
+          <p>Сочетайте кнопки одного столбца, чтобы менять тип аккорда. Кнопка другого столбца подменяет основной тон.</p>
+        </div>
+      </section>
+      <section class="harp-section" aria-labelledby="harp-title">
+        <h2 id="harp-title">Арфа</h2>
+        <div class="harp" id="harp"></div>
+      </section>
+    </div>
+    <footer class="settings">
+      <label>Аккорды <input id="chord-volume" type="range" min="0" max="100" value="55"></label>
+      <label>Арфа <input id="harp-volume" type="range" min="0" max="100" value="80"></label>
+      <details class="midi">
+        <summary>MIDI</summary>
+        <button type="button" id="midi-enable">Подключить MIDI</button>
+        <div id="midi-routes" class="midi-routes" hidden>
+          <fieldset><legend>Аккорды</legend>
+            <label id="chord-destination">Выход <select id="chord-port"></select></label>
+            <label>Канал <select id="chord-channel"></select></label>
+          </fieldset>
+          <fieldset><legend>Арфа</legend>
+            <label id="harp-destination">Выход <select id="harp-port"></select></label>
+            <label>Канал <select id="harp-channel"></select></label>
+          </fieldset>
+        </div>
+        <label id="clock-input" hidden>Источник Clock <select id="clock-port"></select></label>
+        <p id="midi-status" role="status"></p>
+        <div id="clock-monitor" class="clock-monitor" hidden>
+          <output id="clock-state" aria-live="off"></output>
+          <progress id="clock-phase" aria-label="Позиция в доле" max="1" value="0"></progress>
+          <small id="clock-stats"></small>
+        </div>
+      </details>
+    </footer>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

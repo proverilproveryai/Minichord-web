@@ -1,0 +1,113 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 56;
+    objects = {
+/* Begin PBXBuildFile section */
+        774000000000000000000001 = {isa = PBXBuildFile; fileRef = 774000000000000000000011; };
+        774000000000000000000002 = {isa = PBXBuildFile; fileRef = 774000000000000000000012; };
+        774000000000000000000003 = {isa = PBXBuildFile; fileRef = 774000000000000000000013; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+        774000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+        774000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstrumentViewController.swift; sourceTree = "<group>"; };
+        774000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = folder; path = Web; sourceTree = "<group>"; };
+        774000000000000000000014 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Minichord.app; sourceTree = BUILT_PRODUCTS_DIR; };
+        774000000000000000000074 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Minichord.xcconfig; sourceTree = SOURCE_ROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+        774000000000000000000021 = {
+            isa = PBXGroup;
+            children = (774000000000000000000022, 774000000000000000000074, 774000000000000000000023,);
+            sourceTree = "<group>";
+        };
+        774000000000000000000022 = {
+            isa = PBXGroup;
+            children = (774000000000000000000011, 774000000000000000000012, 774000000000000000000013,);
+            path = Minichord;
+            sourceTree = "<group>";
+        };
+        774000000000000000000023 = {
+            isa = PBXGroup;
+            children = (774000000000000000000014,);
+            name = Products;
+            sourceTree = "<group>";
+        };
+/* End PBXGroup section */
+
+/* Begin PBXSourcesBuildPhase section */
+        774000000000000000000031 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (774000000000000000000001, 774000000000000000000002,); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXResourcesBuildPhase section */
+        774000000000000000000032 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (774000000000000000000003,); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXFrameworksBuildPhase section */
+        774000000000000000000033 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXNativeTarget section */
+        774000000000000000000040 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = 774000000000000000000061;
+            buildPhases = (774000000000000000000031, 774000000000000000000033, 774000000000000000000032,);
+            buildRules = ();
+            dependencies = ();
+            name = Minichord;
+            productName = Minichord;
+            productReference = 774000000000000000000014;
+            productType = "com.apple.product-type.application";
+        };
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+        774000000000000000000050 = {
+            isa = PBXProject;
+            buildConfigurationList = 774000000000000000000060;
+            compatibilityVersion = "Xcode 14.0";
+            developmentRegion = ru;
+            knownRegions = (ru, Base,);
+            mainGroup = 774000000000000000000021;
+            productRefGroup = 774000000000000000000023;
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (774000000000000000000040,);
+        };
+/* End PBXProject section */
+
+/* Begin XCConfigurationList section */
+        774000000000000000000060 = {isa = XCConfigurationList; buildConfigurations = (774000000000000000000070, 774000000000000000000071,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        774000000000000000000061 = {isa = XCConfigurationList; buildConfigurations = (774000000000000000000072, 774000000000000000000073,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+
+/* Begin XCBuildConfiguration section */
+        774000000000000000000070 = {
+            isa = XCBuildConfiguration;
+            buildSettings = { IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; };
+            name = Debug;
+        };
+        774000000000000000000071 = {
+            isa = XCBuildConfiguration;
+            buildSettings = { IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; };
+            name = Release;
+        };
+        774000000000000000000072 = {
+            isa = XCBuildConfiguration;
+            baseConfigurationReference = 774000000000000000000074;
+            buildSettings = {};
+            name = Debug;
+        };
+        774000000000000000000073 = {
+            isa = XCBuildConfiguration;
+            baseConfigurationReference = 774000000000000000000074;
+            buildSettings = {};
+            name = Release;
+        };
+/* End XCBuildConfiguration section */
+    };
+    rootObject = 774000000000000000000050;
+}
