@@ -175,6 +175,18 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
 input[type="range"] { accent-color: var(--accent); width: 100%; min-height: 1.55rem; margin: 0; }
 .midi p { margin: 0; color: var(--muted); font-size: .875rem; }
 .midi p:empty { display: none; }
+.midi-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .55rem;
+  width: 100%;
+  margin: 0;
+  font-size: .875rem;
+}
+.midi-details div { min-width: 0; padding: .55rem; background: #211923; border-radius: .45rem; }
+.midi-details dt { color: var(--muted); }
+.midi-details dd { margin: .2rem 0 0; overflow-wrap: anywhere; }
+#ble-advertise { padding: .45rem .7rem; }
 .clock-monitor { display: grid; width: fit-content; margin-top: .5rem; gap: .25rem; }
 .clock-monitor progress { width: 100%; accent-color: var(--accent); }
 .clock-monitor small { color: var(--muted); }

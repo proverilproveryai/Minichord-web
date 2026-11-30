@@ -81,6 +81,13 @@
       </section>
       <section id="panel-connection" class="settings midi" role="tabpanel" aria-labelledby="tab-connection" hidden>
         <button type="button" id="midi-enable">Подключить MIDI</button>
+        <button type="button" id="ble-advertise" hidden>Объявить iPad по BLE MIDI</button>
+        <dl id="native-midi-details" class="midi-details" hidden>
+          <div><dt>Выход</dt><dd id="native-midi-output">—</dd></div>
+          <div><dt>Источник Clock</dt><dd id="native-clock-source">—</dd></div>
+          <div><dt>Note On / Off</dt><dd id="native-note-count">0 / 0</dd></div>
+          <div><dt>Импульсы Clock</dt><dd id="native-clock-count">0</dd></div>
+        </dl>
         <div id="midi-routes" class="settings-grid midi-routes" hidden>
           <fieldset><legend>Аккорды</legend>
             <label id="chord-destination">Выход <select id="chord-port"></select></label>

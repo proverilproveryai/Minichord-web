@@ -2,10 +2,18 @@ import { MidiClock, type ClockPacket } from './clock.ts';
 import { PARTS, MidiOutput, type MidiRoute } from './midi.ts';
 import type { Part } from './instrument.ts';
 
-type NativeMessage = { kind: 'connect' } | { kind: 'send'; bytes: number[]; session: number };
+type NativeMessage = { kind: 'connect' | 'advertise' } | { kind: 'send'; bytes: number[]; session: number };
+type NativeStatus = {
+  session: number;
+  output: string | null;
+  clock: string | null;
+  notesOn: number;
+  notesOff: number;
+  phase: 'waiting' | 'partial' | 'ready' | 'local' | 'interrupted' | 'unavailable';
+};
 type NativeWindow = Window & {
   webkit?: { messageHandlers?: { minichord?: { postMessage(message: NativeMessage): void } } };
-  minichordMidiStatus?: (name: string | null, session: number, hasClock: boolean) => void;
+  minichordMidiStatus?: (status: NativeStatus) => void;
   minichordClock?: (session: number, packets: ClockPacket[]) => void;
   minichordSuspend?: () => void;
 };
@@ -30,6 +38,7 @@ export function setupMidiPanel(silence: () => void): MidiOutput {
   const clockState = get('clock-state');
   const clockPhase = get<HTMLProgressElement>('clock-phase');
   const clockStats = get('clock-stats');
+  const nativeClockCount = get('native-clock-count');
   const ports = { chord: get<HTMLSelectElement>('chord-port'), harp: get<HTMLSelectElement>('harp-port') };
   const channels = { chord: get<HTMLSelectElement>('chord-channel'), harp: get<HTMLSelectElement>('harp-channel') };
   const nativeWindow = window as NativeWindow;
@@ -54,6 +63,7 @@ export function setupMidiPanel(silence: () => void): MidiOutput {
     clockState.textContent = labels[sample.status] + (sample.bpm === null ? '' : ' · ' + sample.bpm.toFixed(1) + ' BPM')
       + (sample.status === 'playing' ? ' · Доля ' + sample.quarter : '');
     clockPhase.value = sample.status === 'playing' ? sample.phase : 0;
+    if (native) nativeClockCount.textContent = String(sample.receivedTicks);
     clockStats.textContent = sample.receivedTicks === 0 ? ''
       : 'Импульсы ' + sample.receivedTicks + ' · Длинные интервалы ' + sample.longGaps
         + (sample.jitter === null ? '' : ' · Разброс ' + sample.jitter.toFixed(1) + ' мс');
@@ -64,7 +74,7 @@ export function setupMidiPanel(silence: () => void): MidiOutput {
     clockMonitor.hidden = !enabled;
     window.clearInterval(monitorTimer);
     monitorTimer = enabled ? window.setInterval(renderClock, 100) : undefined;
-    if (enabled) renderClock();
+    renderClock();
   }
 
   function feedClock(packet: readonly ClockPacket[]): void {
@@ -120,14 +130,36 @@ export function setupMidiPanel(silence: () => void): MidiOutput {
 
   if (native) {
     routes.hidden = false;
+    get('native-midi-details').hidden = false;
+    const advertise = get<HTMLButtonElement>('ble-advertise');
+    advertise.hidden = false;
+    advertise.addEventListener('click', () => native.postMessage({ kind: 'advertise' }));
+    button.textContent = 'Настроить MIDI-маршруты';
     for (const part of PARTS) get(part + '-destination').hidden = true;
     nativeWindow.minichordSuspend = silence;
-    nativeWindow.minichordMidiStatus = (name, session, hasClock) => {
-      nativeSession = session;
-      nativeRoute = name ? { id: 'native:' + session, send: bytes => native.postMessage({ kind: 'send', session, bytes }) } : undefined;
-      for (const part of PARTS) applyRoute(part);
-      status.textContent = name ?? 'Объявите устройство по BLE MIDI или выберите локальный выход.';
-      showClock(hasClock);
+    nativeWindow.minichordMidiStatus = ({ output, clock, session, phase, notesOn, notesOff }) => {
+      if (nativeSession !== undefined && session < nativeSession) return;
+      if (session !== nativeSession) {
+        if (nativeRoute) silence();
+        nativeSession = session;
+        nativeRoute = output
+          ? { id: 'native:' + session, send: bytes => native.postMessage({ kind: 'send', session, bytes }) }
+          : undefined;
+        for (const part of PARTS) applyRoute(part);
+        showClock(Boolean(clock));
+      }
+      const labels = {
+        waiting: 'Объявите устройство по BLE MIDI, затем выберите маршруты.',
+        partial: 'Настроен один MIDI-маршрут. Проверьте второе направление.',
+        ready: 'Выход и источник Clock готовы. Запустите Live и сыграйте ноту для проверки.',
+        local: 'Выбран локальный MIDI-выход.',
+        interrupted: 'Маршрут прерван. Переподключите устройство или выберите маршрут снова.',
+        unavailable: 'Не удалось открыть MIDI-маршруты в Core MIDI.',
+      };
+      if (status.textContent !== labels[phase]) status.textContent = labels[phase];
+      get('native-midi-output').textContent = output ?? '—';
+      get('native-clock-source').textContent = clock ?? '—';
+      get('native-note-count').textContent = notesOn + ' / ' + notesOff;
     };
     nativeWindow.minichordClock = (session, packets) => {
       if (session === nativeSession && !clockMonitor.hidden) feedClock(packets);

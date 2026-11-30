@@ -11,6 +11,11 @@ private let hostMillisecondsPerTick: Double = {
 }()
 
 final class InstrumentViewController: UIViewController, WKNavigationDelegate {
+    private struct EndpointChoice {
+        let endpoint: MIDIEndpointRef
+        let uniqueID: Int32?
+    }
+
     private final class MessageHandler: NSObject, WKScriptMessageHandler {
         weak var owner: InstrumentViewController?
 
@@ -27,7 +32,15 @@ final class InstrumentViewController: UIViewController, WKNavigationDelegate {
     private var localSource = MIDIEndpointRef()
     private var destination = MIDIEndpointRef()
     private var clockSource = MIDIEndpointRef()
+    private var preferredOutput: EndpointChoice?
+    private var preferredClock: EndpointChoice?
+    private var failedOutput = MIDIEndpointRef()
+    private var destinationID: Int32?
     private var activeNotes = Set<Int>()
+    private var pendingReleases: [Int32: Set<Int>] = [:]
+    private var notesOn = 0
+    private var notesOff = 0
+    private var statusQueued = false
     private var session = 1
 
     override func loadView() {
@@ -104,6 +117,10 @@ final class InstrumentViewController: UIViewController, WKNavigationDelegate {
             showRouting()
             return
         }
+        if data["kind"] as? String == "advertise" {
+            showBluetooth()
+            return
+        }
 
         guard data["kind"] as? String == "send", data["session"] as? Int == session,
               destination != 0, UIApplication.shared.applicationState == .active,
@@ -113,11 +130,16 @@ final class InstrumentViewController: UIViewController, WKNavigationDelegate {
 
         let key = (bytes[0] & 0x0F) * 128 + bytes[1]
         if send(bytes.map { UInt8($0) }) != noErr {
-            setRoutes(output: 0, clock: clockSource)
+            failedOutput = destination
+            setRoutes(output: 0, clock: 0)
         } else if bytes[0] >= 0x90 && bytes[2] > 0 {
             activeNotes.insert(key)
+            notesOn += 1
+            queueStatus()
         } else {
             activeNotes.remove(key)
+            notesOff += 1
+            queueStatus()
         }
     }
 
@@ -134,9 +156,14 @@ final class InstrumentViewController: UIViewController, WKNavigationDelegate {
         }
     }
 
+    private func undeliveredReleases(_ keys: Set<Int>) -> Set<Int> {
+        Set(keys.filter { key in send([0x80 + UInt8(key / 128), UInt8(key % 128), 0]) != noErr })
+    }
+
     private func releaseNotes() {
-        for key in activeNotes {
-            _ = send([0x80 + UInt8(key / 128), UInt8(key % 128), 0])
+        let undelivered = undeliveredReleases(activeNotes)
+        if let destinationID, !undelivered.isEmpty {
+            pendingReleases[destinationID, default: []].formUnion(undelivered)
         }
         activeNotes.removeAll()
     }
@@ -204,9 +231,38 @@ final class InstrumentViewController: UIViewController, WKNavigationDelegate {
         return matching.count == 1 ? matching[0] : 0
     }
 
+    private func uniqueID(for endpoint: MIDIEndpointRef) -> Int32? {
+        var id: Int32 = 0
+        guard endpoint != 0,
+              MIDIObjectGetIntegerProperty(endpoint, kMIDIPropertyUniqueID, &id) == noErr,
+              id != 0 else { return nil }
+        return id
+    }
+
+    private func choice(for endpoint: MIDIEndpointRef) -> EndpointChoice {
+        EndpointChoice(endpoint: endpoint, uniqueID: uniqueID(for: endpoint))
+    }
+
+    private func resolve(_ choice: EndpointChoice?, in endpoints: [MIDIEndpointRef]) -> MIDIEndpointRef {
+        guard let choice else { return 0 }
+        guard let id = choice.uniqueID else {
+            return endpoints.contains(choice.endpoint) ? choice.endpoint : 0
+        }
+        let matches = endpoints.filter { uniqueID(for: $0) == id }
+        return matches.count == 1 ? matches[0] : 0
+    }
+
     private func refreshEndpoints() {
-        let output = destination == localSource || destinations().contains(destination) ? destination : 0
-        let input = sources().contains(clockSource) ? clockSource : 0
+        var outputs = destinations()
+        if localSource != 0 { outputs.append(localSource) }
+        if !outputs.contains(failedOutput) { failedOutput = 0 }
+        let output = resolve(preferredOutput, in: outputs.filter { $0 != failedOutput })
+        let input: MIDIEndpointRef
+        if let preferredClock {
+            input = resolve(preferredClock, in: sources())
+        } else {
+            input = matchingSource(for: output)
+        }
         if output != destination || input != clockSource {
             setRoutes(output: output, clock: input)
         }
@@ -216,17 +272,59 @@ final class InstrumentViewController: UIViewController, WKNavigationDelegate {
         releaseNotes()
         if clockSource != 0 { MIDIPortDisconnectSource(inputPort, clockSource) }
         destination = output
+        destinationID = uniqueID(for: output)
         clockSource = 0
         session += 1
+        notesOn = 0
+        notesOff = 0
+        if let id = destinationID, let pending = pendingReleases[id] {
+            let remaining = undeliveredReleases(pending)
+            if remaining.isEmpty {
+                pendingReleases.removeValue(forKey: id)
+            } else {
+                pendingReleases[id] = remaining
+                failedOutput = output
+                destination = 0
+                destinationID = nil
+                publishStatus()
+                return
+            }
+        }
         if inputPort != 0, input != 0, MIDIPortConnectSource(inputPort, input, UnsafeMutableRawPointer(bitPattern: session)) == noErr {
             clockSource = input
         }
         publishStatus()
     }
 
+    private func queueStatus() {
+        guard !statusQueued else { return }
+        statusQueued = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(100)) { [weak self] in
+            guard let self else { return }
+            self.statusQueued = false
+            self.publishStatus()
+        }
+    }
+
     private func publishStatus() {
-        let name: Any = destination == 0 ? NSNull() : endpointName(destination) as Any
-        callPage("minichordMidiStatus", with: [name, session, clockSource != 0])
+        let phase: String
+        if client == 0 || (inputPort == 0 && outputPort == 0) { phase = "unavailable" }
+        else if (preferredOutput != nil && destination == 0) || (preferredClock != nil && clockSource == 0) {
+            phase = "interrupted"
+        } else if destination != 0 && destination == localSource { phase = "local" }
+        else if destination != 0 && clockSource != 0 { phase = "ready" }
+        else if destination != 0 || clockSource != 0 { phase = "partial" }
+        else { phase = "waiting" }
+
+        let status: [String: Any] = [
+            "session": session,
+            "phase": phase,
+            "output": destination == 0 ? NSNull() : endpointName(destination) as Any,
+            "clock": clockSource == 0 ? NSNull() : endpointName(clockSource) as Any,
+            "notesOn": notesOn,
+            "notesOff": notesOff,
+        ]
+        callPage("minichordMidiStatus", with: [status])
     }
 
     private func callPage(_ method: String, with arguments: [Any]) {
@@ -236,37 +334,48 @@ final class InstrumentViewController: UIViewController, WKNavigationDelegate {
     }
 
     private func showRouting() {
+        guard presentedViewController == nil else { return }
         let message = clockSource == 0 ? nil : "Clock: \(endpointName(clockSource))"
         let sheet = UIAlertController(title: "MIDI", message: message, preferredStyle: .actionSheet)
-        sheet.addAction(UIAlertAction(title: "Объявить устройство по BLE MIDI…", style: .default) { [weak self] _ in
-            self?.showBluetooth()
-        })
         if outputPort != 0 {
             for endpoint in destinations() {
                 sheet.addAction(UIAlertAction(title: "Выход: \(endpointName(endpoint))", style: .default) { [weak self] _ in
                     guard let self, self.destinations().contains(endpoint) else { return }
-                    let matching = self.matchingSource(for: endpoint)
-                    self.setRoutes(output: endpoint, clock: matching == 0 ? self.clockSource : matching)
+                    self.failedOutput = 0
+                    self.preferredOutput = self.choice(for: endpoint)
+                    self.refreshEndpoints()
                 })
             }
         }
         if localSource != 0 {
             sheet.addAction(UIAlertAction(title: "Локальный выход для Ableton Note", style: .default) { [weak self] _ in
                 guard let self else { return }
-                self.setRoutes(output: self.localSource, clock: 0)
+                self.failedOutput = 0
+                self.preferredOutput = self.choice(for: self.localSource)
+                self.preferredClock = nil
+                self.refreshEndpoints()
             })
         }
         if inputPort != 0 {
+            sheet.addAction(UIAlertAction(title: "Clock: подбирать по MIDI-выходу", style: .default) { [weak self] _ in
+                self?.preferredClock = nil
+                self?.refreshEndpoints()
+            })
             for source in sources() {
                 sheet.addAction(UIAlertAction(title: "Clock: \(endpointName(source))", style: .default) { [weak self] _ in
                     guard let self, self.sources().contains(source) else { return }
-                    self.setRoutes(output: self.destination, clock: source)
+                    self.preferredClock = self.choice(for: source)
+                    self.refreshEndpoints()
                 })
             }
         }
-        if destination != 0 || clockSource != 0 {
+        if preferredOutput != nil || preferredClock != nil {
             sheet.addAction(UIAlertAction(title: "Сбросить маршруты", style: .destructive) { [weak self] _ in
-                self?.setRoutes(output: 0, clock: 0)
+                self?.preferredOutput = nil
+                self?.preferredClock = nil
+                self?.failedOutput = 0
+                self?.refreshEndpoints()
+                self?.publishStatus()
             })
         }
         sheet.addAction(UIAlertAction(title: "Закрыть", style: .cancel))
@@ -276,6 +385,7 @@ final class InstrumentViewController: UIViewController, WKNavigationDelegate {
     }
 
     private func showBluetooth() {
+        guard presentedViewController == nil else { return }
         let bluetooth = CABTMIDILocalPeripheralViewController()
         bluetooth.navigationItem.rightBarButtonItem = UIBarButtonItem(
             barButtonSystemItem: .done, target: self, action: #selector(closeBluetooth)
@@ -286,6 +396,6 @@ final class InstrumentViewController: UIViewController, WKNavigationDelegate {
     }
 
     @objc private func closeBluetooth() {
-        dismiss(animated: true) { [weak self] in self?.showRouting() }
+        dismiss(animated: true) { [weak self] in self?.refreshEndpoints() }
     }
 }
