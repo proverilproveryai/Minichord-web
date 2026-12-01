@@ -4,6 +4,15 @@ import { networkInterfaces } from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { WebSocket, WebSocketServer } from 'ws';
 
+export function receiverAddresses(interfaces = networkInterfaces()) {
+  const virtual = /vpn|wireguard|tailscale|zerotier|virtual|hyper-v|vmware|vbox|docker|wsl|(?:^|[-_ ])(?:wintun|tun|tap)\d*(?:$|[-_ ])/i;
+  const candidates = Object.entries(interfaces).flatMap(([name, entries]) =>
+    (entries ?? []).filter(entry => entry.family === 'IPv4' && !entry.internal)
+      .map(({ address }) => ({ address, priority: address.startsWith('169.254.') ? 2 : Number(virtual.test(name)) })));
+  candidates.sort((a, b) => a.priority - b.priority);
+  return [...new Set(candidates.map(({ address }) => address))];
+}
+
 export async function startReceiver({ assets, emit, host = '0.0.0.0', port = 8765, heartbeat = 1000 }) {
   const token = randomBytes(16).toString('hex');
   const held = { chord: new Set(), harp: new Set() };
@@ -86,11 +95,8 @@ export async function startReceiver({ assets, emit, host = '0.0.0.0', port = 876
     server.once('error', reject);
     server.listen(port, host, resolve);
   });
-  const addresses = host === '0.0.0.0'
-    ? Object.values(networkInterfaces()).flat().filter(address => address.family === 'IPv4' && !address.internal)
-      .map(address => address.address)
-    : [host];
-  const urls = [...new Set(addresses)].map(address => 'http://' + address + ':' + server.address().port + '/#live=' + token);
+  const addresses = host === '0.0.0.0' ? receiverAddresses() : [host];
+  const urls = addresses.map(address => 'http://' + address + ':' + server.address().port + '/#live=' + token);
 
   return {
     urls,

@@ -79,3 +79,24 @@ test('one disconnected destination does not interrupt another', () => {
   assert.deepEqual(failed, ['bad']);
   assert.deepEqual(harp, [[0x90, 60, 90], [0x80, 60, 0]]);
 });
+
+test('switching between separate and shared routes releases only redirected voices', () => {
+  const output = new MidiOutput();
+  const shared: number[][] = [];
+  const separate: number[][] = [];
+  const chord = sink('chord', shared);
+  const harp = sink('harp', separate);
+  output.setRoutes({ chord, harp });
+  output.play([note('noteOn', 'chord', 'held'), note('noteOn', 'harp', 'first')]);
+
+  output.setRoutes({ chord, harp: chord });
+  output.play([note('noteOff', 'harp', 'first'), note('noteOn', 'harp', 'second')]);
+  assert.deepEqual(shared, [[0x90, 60, 90]]);
+  assert.deepEqual(separate, [[0x90, 60, 90], [0x80, 60, 0]]);
+
+  output.setRoutes({ chord, harp });
+  output.play([note('noteOff', 'harp', 'second'), note('noteOff', 'chord', 'held')]);
+  assert.deepEqual(shared, [[0x90, 60, 90], [0x80, 60, 0]]);
+  output.play([note('noteOn', 'harp', 'third')]);
+  assert.deepEqual(separate.at(-1), [0x90, 60, 90]);
+});

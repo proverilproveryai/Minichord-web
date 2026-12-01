@@ -1,6 +1,5 @@
 import './style.css';
 import { mountInstrument } from './instrument-ui.ts';
-import { hasNativeMidi } from './midi-panel.ts';
 import { isLivePage } from './live-network.ts';
 
 if (isLivePage()) window.addEventListener('hashchange', () => location.reload());
@@ -37,9 +36,7 @@ function requestFailed(): void {
   enter.focus();
 }
 
-if (hasNativeMidi()) {
-  showInstrument();
-} else if (!document.fullscreenEnabled || typeof target.requestFullscreen !== 'function') {
+if (!document.fullscreenEnabled || typeof target.requestFullscreen !== 'function') {
   enter.disabled = true;
   showMessage('В этом браузере для страницы недоступен полноэкранный режим.');
 } else {

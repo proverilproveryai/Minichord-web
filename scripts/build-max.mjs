@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, extname, join, relative, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { build } from 'esbuild';
-import { controlName, deviceName, devicePatch, scriptName } from '../max/device.mjs';
+import { controlName, deviceName, devicePatch } from '../max/device.mjs';
 import { packMidiEffect } from './pack-amxd.mjs';
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
@@ -68,7 +68,4 @@ const scripts = [
 ];
 await mkdir(out, { recursive: true });
 await writeFile(join(out, deviceName), packMidiEffect(deviceName, patch, scripts));
-await writeFile(join(out, 'Minichord Wi-Fi.maxpat'), patch);
-await writeFile(join(out, scriptName), script);
-for (const [name, script] of scripts) await writeFile(join(out, name), script);
 console.log('Created dist-max/' + deviceName);

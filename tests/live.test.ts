@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
 import { WebSocket } from 'ws';
-import { startReceiver } from '../max/receiver.mjs';
+import { receiverAddresses, startReceiver } from '../max/receiver.mjs';
 import { LiveTransport } from '../src/live-transport.ts';
 
 function session(url: URL, origin = url.origin) {
@@ -18,6 +18,17 @@ const eventually = async (condition: () => boolean) => {
   }
   assert.ok(condition(), 'Timed out waiting for the receiver');
 };
+
+test('prefers local network links over VPN and self-assigned addresses', () => {
+  const ipv4 = (address: string, internal = false) => ({ address, family: 'IPv4', internal });
+  assert.deepEqual(receiverAddresses({
+    'throne-tun': [ipv4('172.19.0.1')],
+    'ZeroTier One': [ipv4('10.50.60.210')],
+    'Ethernet': [ipv4('169.254.0.5')],
+    'Wi-Fi': [ipv4('192.168.0.12'), ipv4('192.168.0.12')],
+    'Loopback': [ipv4('127.0.0.1', true)],
+  }), ['192.168.0.12', '172.19.0.1', '10.50.60.210', '169.254.0.5']);
+});
 
 test('serves the instrument and accepts just one browser with the session key and origin', async t => {
   const receiver = await startReceiver({

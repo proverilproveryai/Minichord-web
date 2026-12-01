@@ -19,7 +19,7 @@ function queue(action) {
 Max.addHandlers({
   start: () => queue(async () => {
     if (!receiver) receiver = await startReceiver({ assets, emit: (...args) => Max.outlet(...args) });
-    Max.outlet('url', receiver.urls.join('   '));
+    Max.outlet('url', receiver.urls.join('\n'));
     Max.outlet('status', receiver.urls.length ? 'Waiting for browser' : 'No LAN IPv4 address. Connect the computer to the local network.');
     Max.outlet('server', 1);
     if (!ticker) ticker = setInterval(heartbeat, 500);

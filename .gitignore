@@ -1,7 +1,4 @@
 node_modules/
 dist/
-*.xcuserstate
-xcuserdata/
 .DS_Store
-ios/Minichord/Web/
 dist-max/

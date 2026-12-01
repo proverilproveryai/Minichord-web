@@ -1,5 +1,4 @@
 const dev = 'minichord-web-harp';
-export const scriptName = 'minichord-wifi-node.js';
 export const controlName = 'minichord-wifi-control.js';
 export const deviceName = 'Minichord Wi-Fi.amxd';
 
@@ -43,7 +42,7 @@ export function devicePatch(receiverCode) {
   ui('stop', 'live.text', 'Stop', [323, 34, 45, 22], { mode: 0, parameter_enable: 0 });
   ui('status', 'comment', 'Press Start to open a Wi-Fi session', [8, 58, 492, 21]);
   ui('url', 'textedit', '', [8, 82, 495, 63], { keymode: 1, wordwrap: 1 });
-  ui('hint', 'comment', 'Open a listed address on the iPad. Set the other track to Harp / Receiver.', [8, 147, 495, 19]);
+  ui('hint', 'comment', 'On iPad, open one full Wi-Fi address, including #live=…', [8, 147, 495, 19]);
   box('node', 'node.codebox', undefined, {
     code: receiverCode,
     numinlets: 1,

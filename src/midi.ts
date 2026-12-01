@@ -21,13 +21,18 @@ export class MidiOutput {
   }
 
   setRoute(part: Part, route?: MidiRoute): void {
-    const previous = this.routes[part];
-    if (previous?.id === route?.id && previous?.channel === route?.channel) return;
+    this.setRoutes({ ...this.routes, [part]: route });
+  }
+
+  setRoutes(routes: Partial<Record<Part, MidiRoute>>): void {
+    const changed = PARTS.filter(part =>
+      this.routes[part]?.id !== routes[part]?.id || this.routes[part]?.channel !== routes[part]?.channel);
+    this.routes = { ...routes };
+    if (!changed.length) return;
     const nextVoices = new Map(this.voices);
     for (const [voice, value] of nextVoices) {
-      if (value.part === part) nextVoices.delete(voice);
+      if (changed.includes(value.part)) nextVoices.delete(voice);
     }
-    this.routes[part] = route;
     this.reconcile(nextVoices);
   }
 

@@ -1,5 +1,7 @@
 import { LiveTransport } from './live-transport.ts';
-import { MidiOutput, PARTS } from './midi.ts';
+import type { Part } from './instrument.ts';
+import { MidiOutput, type MidiRoute } from './midi.ts';
+import { setupMidiRouting } from './midi-routing.ts';
 
 export function isLivePage(): boolean {
   return document.querySelector('meta[name="minichord-live"][content="local"]') !== null;
@@ -16,9 +18,31 @@ export function setupLiveNetwork(token: string, silence: () => void): MidiOutput
   let socket: WebSocket | undefined;
   let clock = new LiveTransport();
   let active = false;
+  let shared = false;
   let lastMessage = 0;
   let lastPing = 0;
   let timer: number | undefined;
+
+  function applyRoutes(): void {
+    const connection = socket;
+    if (!active || !connection) return;
+    const route = (part: Part): MidiRoute => ({
+      id: 'live:' + part,
+      channel: 1,
+      send(bytes) {
+        if (connection.readyState !== WebSocket.OPEN || connection.bufferedAmount > 8192) {
+          connection.close();
+          throw new Error('Live connection unavailable');
+        }
+        connection.send(JSON.stringify({ type: 'note', part, note: bytes[1], velocity: bytes[2] }));
+      },
+    });
+    const chord = route('chord');
+    midi.setRoutes({ chord, harp: shared ? chord : route('harp') });
+    status.textContent = shared
+      ? 'Wi-Fi MIDI подключён. Обе партии идут на дорожку Chords / Server.'
+      : 'Wi-Fi MIDI подключён. Аккорды и арфа идут на отдельные дорожки Live.';
+  }
 
   function tick(): void {
     const now = performance.now();
@@ -59,18 +83,7 @@ export function setupLiveNetwork(token: string, silence: () => void): MidiOutput
         case 'hello':
           active = true;
           lastPing = -Infinity;
-          status.textContent = 'Wi-Fi MIDI подключён. Аккорды и арфа идут на отдельные дорожки Live.';
-          for (const part of PARTS) midi.setRoute(part, {
-            id: 'live:' + part,
-            channel: 1,
-            send(bytes) {
-              if (connection.readyState !== WebSocket.OPEN || connection.bufferedAmount > 8192) {
-                connection.close();
-                throw new Error('Live connection unavailable');
-              }
-              connection.send(JSON.stringify({ type: 'note', part, note: bytes[1], velocity: bytes[2] }));
-            },
-          });
+          applyRoutes();
           timer = window.setInterval(tick, 50);
           tick();
           break;
@@ -91,7 +104,7 @@ export function setupLiveNetwork(token: string, silence: () => void): MidiOutput
       window.clearInterval(timer);
       socket = undefined;
       active = false;
-      for (const part of PARTS) midi.setRoute(part);
+      midi.setRoutes({});
       silence();
       clock = new LiveTransport();
       tick();
@@ -104,6 +117,10 @@ export function setupLiveNetwork(token: string, silence: () => void): MidiOutput
   }
 
   button.textContent = 'Подключиться к Live';
+  setupMidiRouting(value => {
+    shared = value;
+    applyRoutes();
+  });
   button.addEventListener('click', connect);
   window.addEventListener('pagehide', () => socket?.close());
   window.addEventListener('pageshow', event => { if (event.persisted) connect(); });
