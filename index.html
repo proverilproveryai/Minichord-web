@@ -23,7 +23,22 @@
     <main class="instrument">
       <header class="masthead">
         <h1>Minichord <span>Web</span></h1>
-        <button type="button" class="primary" id="audio">Включить звук</button>
+        <div class="scale-controls" role="group" aria-label="Тональность">
+          <select id="scale-tonic" aria-label="Тоника"></select>
+          <select id="scale-mode" aria-label="Лад"></select>
+        </div>
+        <div class="performance-controls">
+          <button type="button" class="primary" id="audio">Включить звук</button>
+          <div id="internal-transport" class="transport-controls" role="group" aria-label="Внутренний Clock" hidden>
+            <button type="button" id="transport-toggle">Start</button>
+            <div class="tempo-control">
+              <button type="button" id="transport-tempo" title="Перетащите для изменения BPM или нажмите для ввода">120 BPM</button>
+              <form id="transport-editor" hidden>
+                <input id="transport-bpm" aria-label="Темп в BPM" type="number" inputmode="decimal" min="30" max="300" step="any" value="120" required>
+              </form>
+            </div>
+          </div>
+        </div>
       </header>
       <div class="sections" role="tablist" aria-label="Разделы инструмента">
         <button type="button" id="tab-chords" role="tab" aria-controls="panel-chords" aria-selected="true">Аккорды</button>
@@ -74,13 +89,6 @@
         <button type="button" id="back-to-launcher" hidden>Выбор режима</button>
         <div id="local-live-link" hidden></div>
         <a id="back-to-standalone" href="https://proverilproveryai.github.io/Minichord-web/" hidden>Играть автономно</a>
-        <fieldset id="internal-transport" hidden>
-          <legend>Внутренний Clock</legend>
-          <div class="transport-controls">
-            <label>BPM <input id="transport-bpm" type="number" inputmode="decimal" min="30" max="300" step="any" value="120" required></label>
-            <button type="button" id="transport-toggle">Start</button>
-          </div>
-        </fieldset>
         <button type="button" id="midi-enable">Подключить MIDI</button>
         <div id="midi-mode" role="group" aria-labelledby="midi-mode-label" hidden>
           <span id="midi-mode-label">MIDI-маршрут</span>
@@ -148,6 +156,7 @@
     <div class="arp-controls">
       <output class="harmony" aria-label="Текущий аккорд">C</output>
       <button type="button" class="arp-toggle" aria-pressed="false">Играть</button>
+      <small class="arp-clock-hint">Запустите Clock</small>
     </div>
   </template>
   <script type="module" src="/src/main.ts"></script>

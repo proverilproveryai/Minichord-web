@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Instrument, SharedHarmony, type ChordMask, type NoteEvent, type RowMask } from '../src/instrument.ts';
+import { Instrument, SharedHarmony, scaleRoots, type ChordMask, type NoteEvent, type RowMask } from '../src/instrument.ts';
 
 const rootOffsets = [5, 0, 7, 2, 9, 4, 11];
 const expected = [
@@ -196,4 +196,45 @@ test('chord knobs apply octave, inversion, spread, and velocity to the window at
     && event.timbre === 'chord' && event.velocity === 127));
   instrument.chordSettings.octave = -1;
   assert.deepEqual(up(instrument, 'C7').map(event => event.note), [64, 67, 70, 84]);
+});
+
+test('diatonic modes keep the original column order and wrap transposed pitch classes', () => {
+  assert.deepEqual(scaleRoots(0, 'ionian'), [5, 0, 7, 2, 9, 4, 11]);
+  assert.deepEqual(scaleRoots(0, 'dorian'), [5, 0, 7, 2, 9, 3, 10]);
+  assert.deepEqual(scaleRoots(0, 'phrygian'), [5, 0, 7, 1, 8, 3, 10]);
+  assert.deepEqual(scaleRoots(0, 'lydian'), [6, 0, 7, 2, 9, 4, 11]);
+  assert.deepEqual(scaleRoots(0, 'mixolydian'), [5, 0, 7, 2, 9, 4, 10]);
+  assert.deepEqual(scaleRoots(0, 'aeolian'), [5, 0, 7, 2, 8, 3, 10]);
+  assert.deepEqual(scaleRoots(0, 'locrian'), [5, 0, 6, 1, 8, 3, 10]);
+  assert.deepEqual(scaleRoots(11, 'ionian'), [4, 11, 6, 1, 8, 3, 10]);
+});
+
+test('both windows use the current scale for roots, manual chord quality, sharp and slash bass', () => {
+  const shared = new SharedHarmony();
+  const upper = new Instrument('upper', shared);
+  const lower = new Instrument('lower', shared);
+  shared.setScale(2, 'dorian');
+  assert.deepEqual(upper.roots, [7, 2, 9, 4, 11, 5, 0]);
+  assert.deepEqual(lower.roots, upper.roots);
+  down(upper, 'main', 5, 2);
+  down(upper, 'bass', 0);
+  sharp(upper);
+  assert.equal(lower.harmony.label, 'F♯m/G♯');
+  assert.deepEqual(lower.harmony.chord, [56, 57, 61, 66]);
+  assert.deepEqual(lower.harmony.harp.slice(0, 3), [68, 69, 73]);
+});
+
+test('scale changes preserve held note releases and apply to new chord and harp attacks', () => {
+  const shared = new SharedHarmony();
+  const upper = new Instrument('upper', shared);
+  const lower = new Instrument('lower', shared);
+  const chord = down(upper, 'first', 5);
+  const held = lower.dispatch({ type: 'string', id: 'held', string: 0 });
+  assert.equal(held[0].note, 64);
+  shared.setScale(2, 'dorian');
+  assert.equal(shared.current.label, 'F');
+  assert.deepEqual(up(upper, 'first').map(event => [event.type, event.note]), chord.map(event => ['noteOff', event.note]));
+  assert.equal(up(lower, 'held')[0].note, 64);
+  assert.equal(lower.dispatch({ type: 'string', id: 'new', string: 0 })[0].note, 65);
+  assert.deepEqual(down(upper, 'next', 5).map(event => event.note), [53, 57, 60, 65]);
 });

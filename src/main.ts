@@ -66,7 +66,7 @@ if (standalone && live) {
   mountLiveLinkForm(document.querySelector<HTMLElement>('#launch-live')!);
 } else if (appleMobile) {
   enter.hidden = true;
-  showMessage('Откройте меню «Поделиться» в Safari, выберите «На экран “Домой”» и включите «Открывать как веб-приложение». Затем запустите Minichord со значка.');
+  showMessage('В Chrome нажмите «Поделиться» рядом с адресной строкой, выберите «На экран “Домой”» и нажмите «Добавить». Затем запустите Minichord со значка.');
 } else if (!document.fullscreenEnabled || typeof target.requestFullscreen !== 'function') {
   enter.hidden = true;
   showMessage('В этом браузере для страницы недоступен полноэкранный режим.');

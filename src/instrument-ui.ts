@@ -1,8 +1,9 @@
-import { PLAYING_WINDOWS, SharedHarmony, type NoteEvent } from './instrument.ts';
+import { MODES, PLAYING_WINDOWS, SharedHarmony, nameOfPitch, type NoteEvent, type ScaleMode } from './instrument.ts';
 import { Synth } from './audio.ts';
 import { setupMidiPanel } from './midi-panel.ts';
 import { mountPlayingWindow } from './performance-ui.ts';
 import { Arpeggiator } from './arpeggiator.ts';
+import { InternalTransport } from './transport.ts';
 
 function element<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
@@ -14,9 +15,11 @@ export function mountInstrument(suspendOnBlur: boolean): {
   openConnection: () => void;
 } {
   const audioButton = element<HTMLButtonElement>('audio');
+  const application = audioButton.closest<HTMLElement>('.instrument')!;
   const harmony = new SharedHarmony();
   const synth = new Synth();
   const { midi, transport } = setupMidiPanel(silence, runArps);
+  if (transport instanceof InternalTransport) application.dataset.clock = 'internal';
   const arpOutput = {
     scheduleAudio: synth.scheduleArpeggio.bind(synth),
     playMidi: (event: NoteEvent) => midi.play([event]),
@@ -30,6 +33,7 @@ export function mountInstrument(suspendOnBlur: boolean): {
   function runArps(now = performance.now()): void {
     window.clearTimeout(arpTimer);
     const snapshot = transport.read(now);
+    if (application.dataset.transport !== snapshot.state) application.dataset.transport = snapshot.state;
     let nextDue = Infinity;
     for (const slot of PLAYING_WINDOWS) {
       const arp = arps[slot];
@@ -52,6 +56,17 @@ export function mountInstrument(suspendOnBlur: boolean): {
     upper.refresh();
     lower.refresh();
     runArps();
+  }
+
+  const tonic = element<HTMLSelectElement>('scale-tonic');
+  const mode = element<HTMLSelectElement>('scale-mode');
+  for (let note = 0; note < 12; note++) tonic.add(new Option(nameOfPitch(note), String(note)));
+  for (const [id, { label }] of Object.entries(MODES)) mode.add(new Option(label, id));
+  for (const control of [tonic, mode]) {
+    control.addEventListener('change', () => {
+      harmony.setScale(Number(tonic.value), mode.value as ScaleMode);
+      refreshHarmony();
+    });
   }
 
   function silence(keepArpsArmed = false): void {
@@ -162,5 +177,6 @@ export function mountInstrument(suspendOnBlur: boolean): {
     }
   });
 
+  runArps();
   return { silence, openChords, openConnection: () => openSection(2, true) };
 }

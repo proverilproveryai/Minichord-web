@@ -1,9 +1,21 @@
-export const ROOTS = [
-  { name: 'F', semitone: 5 }, { name: 'C', semitone: 0 },
-  { name: 'G', semitone: 7 }, { name: 'D', semitone: 2 },
-  { name: 'A', semitone: 9 }, { name: 'E', semitone: 4 },
-  { name: 'B', semitone: 11 },
-] as const;
+export const MODES = {
+  ionian: { label: 'Ионийский (мажор)', intervals: [0, 2, 4, 5, 7, 9, 11] },
+  dorian: { label: 'Дорийский', intervals: [0, 2, 3, 5, 7, 9, 10] },
+  phrygian: { label: 'Фригийский', intervals: [0, 1, 3, 5, 7, 8, 10] },
+  lydian: { label: 'Лидийский', intervals: [0, 2, 4, 6, 7, 9, 11] },
+  mixolydian: { label: 'Миксолидийский', intervals: [0, 2, 4, 5, 7, 9, 10] },
+  aeolian: { label: 'Эолийский (минор)', intervals: [0, 2, 3, 5, 7, 8, 10] },
+  locrian: { label: 'Локрийский', intervals: [0, 1, 3, 5, 6, 8, 10] },
+} as const;
+export type ScaleMode = keyof typeof MODES;
+
+const COLUMN_DEGREES = [3, 0, 4, 1, 5, 2, 6] as const;
+
+export function scaleRoots(tonic: number, mode: ScaleMode): number[] {
+  return COLUMN_DEGREES.map(degree => (tonic + MODES[mode].intervals[degree]) % 12);
+}
+
+const DEFAULT_ROOTS = scaleRoots(0, 'ionian');
 
 export const ROWS = [
   { label: 'Maj', mask: 1 },
@@ -61,9 +73,11 @@ export type PlayingInput =
   | { type: 'hold'; enabled: boolean }
   | { type: 'silence' };
 
-export function resolveHarmony(column: number, mask: ChordMask, sharp: boolean, slash: number | null): Harmony {
-  const root = ROOTS[column].semitone + Number(sharp);
-  const bass = slash === null ? root : ROOTS[slash].semitone + Number(sharp);
+export function resolveHarmony(
+  column: number, mask: ChordMask, sharp: boolean, slash: number | null, roots: readonly number[] = DEFAULT_ROOTS,
+): Harmony {
+  const root = roots[column] + Number(sharp);
+  const bass = slash === null ? root : roots[slash] + Number(sharp);
   const { suffix, offsets } = CHORDS[mask];
   const relative = [bass, ...offsets.slice(1).map(offset => root + offset)];
   const chord = relative.map(note => 48 + note);
@@ -75,6 +89,21 @@ export function resolveHarmony(column: number, mask: ChordMask, sharp: boolean, 
 
 export class SharedHarmony {
   current = resolveHarmony(1, 1, false, null);
+  private columnRoots: readonly number[] = DEFAULT_ROOTS;
+
+  get roots(): readonly number[] {
+    return this.columnRoots;
+  }
+
+  setScale(tonic: number, mode: ScaleMode): void {
+    this.columnRoots = scaleRoots(tonic, mode);
+    const { column, mask, sharp, slash } = this.current;
+    this.select(column, mask, sharp, slash);
+  }
+
+  select(column: number, mask: ChordMask, sharp: boolean, slash: number | null): void {
+    this.current = resolveHarmony(column, mask, sharp, slash, this.columnRoots);
+  }
 }
 
 export class Instrument {
@@ -95,6 +124,10 @@ export class Instrument {
 
   get harmony(): Harmony {
     return this.shared.current;
+  }
+
+  get roots(): readonly number[] {
+    return this.shared.roots;
   }
 
   harpNote(string: number): number | undefined {
@@ -178,7 +211,7 @@ export class Instrument {
       else if (slash === null || control.column > slash) slash = control.column;
     }
     if (!mask) return;
-    this.shared.current = resolveHarmony(this.rootColumn, mask as ChordMask, sharp, slash);
+    this.shared.select(this.rootColumn, mask as ChordMask, sharp, slash);
     this.setChord(this.chordNotes(), events);
   }
 

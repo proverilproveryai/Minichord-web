@@ -1,5 +1,5 @@
 import {
-  ROOTS, ROWS, STRING_COUNT, Instrument, nameOfPitch,
+  ROWS, STRING_COUNT, Instrument, nameOfPitch,
   type ModuleKind, type PlayingInput, type PlayingWindow, type SharedHarmony,
 } from './instrument.ts';
 import { renderKnobs } from './module-knobs.ts';
@@ -173,7 +173,7 @@ function mountChords(
   const harmony = host.querySelector<HTMLOutputElement>('.harmony')!;
   const hold = host.querySelector<HTMLButtonElement>('.hold')!;
   const sharp = host.querySelector<HTMLButtonElement>('.sharp')!;
-  const keys: { button: HTMLButtonElement; column: number; row: number }[] = [];
+  const keys: { button: HTMLButtonElement; column: number; row: number; suffix: string }[] = [];
   const controls = playingButtons(dispatch, paint);
 
   function paint(): void {
@@ -186,7 +186,9 @@ function mountChords(
   function refresh(): void {
     const current = instrument.harmony;
     if (harmony.value !== current.label) harmony.value = current.label;
-    for (const { button, column, row } of keys) {
+    for (const { button, column, row, suffix } of keys) {
+      const label = nameOfPitch(instrument.roots[column]) + suffix;
+      if (button.textContent !== label) button.textContent = label;
       const selected = (current.column === column && Boolean(current.mask & row)) || current.slash === column;
       button.classList.toggle('selected', selected);
     }
@@ -194,14 +196,13 @@ function mountChords(
   }
 
   for (const { label, mask } of ROWS) {
-    ROOTS.forEach((root, column) => {
+    instrument.roots.forEach((_, column) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'key';
       button.dataset.row = String(mask);
-      button.textContent = root.name + (label === 'Maj' ? '' : label === 'Min' ? 'm' : '7');
       matrix.append(button);
-      keys.push({ button, row: mask, column });
+      keys.push({ button, row: mask, column, suffix: label === 'Maj' ? '' : label === 'Min' ? 'm' : '7' });
       controls.bind(button, id => ({ type: 'down', id, control: { kind: 'chord', row: mask, column } }));
     });
   }

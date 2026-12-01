@@ -3,7 +3,8 @@ import { MidiOutput, type MidiRoute } from './midi.ts';
 import { PLAYING_WINDOWS, type PlayingWindow } from './instrument.ts';
 import { isLivePage, setupLiveNetwork } from './live-network.ts';
 import { setupMidiRouting } from './midi-routing.ts';
-import { InternalTransport, type TransportSource } from './transport.ts';
+import type { TransportSource } from './transport.ts';
+import { setupInternalTransport } from './internal-clock-ui.ts';
 import { currentLiveToken, mountLiveLinkForm } from './live-link-ui.ts';
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -149,26 +150,4 @@ export function setupMidiPanel(
     }
   });
   return { midi, transport };
-}
-
-function setupInternalTransport(transportChanged: (now?: number) => void): InternalTransport {
-  const transport = new InternalTransport();
-  const bpm = get<HTMLInputElement>('transport-bpm');
-  const toggle = get<HTMLButtonElement>('transport-toggle');
-  get('internal-transport').hidden = false;
-  bpm.addEventListener('change', () => {
-    const now = performance.now();
-    if (bpm.checkValidity()) transport.setTempo(bpm.valueAsNumber, now);
-    else bpm.value = String(transport.read(now).bpm);
-    transportChanged(now);
-  });
-  toggle.addEventListener('click', () => {
-    const now = performance.now();
-    const start = transport.read(now).state === 'stopped';
-    if (start) transport.start(now);
-    else transport.stop(now);
-    toggle.textContent = start ? 'Stop' : 'Start';
-    transportChanged(now);
-  });
-  return transport;
 }
