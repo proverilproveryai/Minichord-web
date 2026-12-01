@@ -9,7 +9,13 @@ import { packMidiEffect } from './pack-amxd.mjs';
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
 const out = fileURLToPath(new URL('../dist-max/', import.meta.url));
 const assets = {};
-const mime = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript' };
+const mime = {
+  '.html': 'text/html',
+  '.css': 'text/css',
+  '.js': 'application/javascript',
+  '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png',
+};
 const require = createRequire(import.meta.url);
 
 async function collect(directory) {
@@ -17,8 +23,11 @@ async function collect(directory) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) await collect(path);
     else if (mime[extname(path)]) {
+      const extension = extname(path);
       const key = '/' + relative(root, path).split(sep).join('/');
-      assets[key] = { type: mime[extname(path)] + '; charset=utf-8', body: await readFile(path, 'utf8') };
+      assets[key] = extension === '.png'
+        ? { type: mime[extension], body: await readFile(path, 'base64'), encoding: 'base64' }
+        : { type: mime[extension] + '; charset=utf-8', body: await readFile(path, 'utf8') };
     }
   }
 }
@@ -27,7 +36,10 @@ await collect(root);
 if (!assets['/index.html']) throw new Error('Missing built index.html');
 assets['/index.html'].body = assets['/index.html'].body
   .replace('<head>', '<head>\n  <meta name="minichord-live" content="local">')
-  .replace(/^[\t ]*<link rel="(?:manifest|apple-touch-icon)"[^>]*>\r?\n/gm, '');
+  .replace('<title>Minichord Web</title>', '<title>Minichord Live</title>');
+const manifest = JSON.parse(assets['/minichord.webmanifest'].body);
+manifest.name = manifest.short_name = 'Minichord Live';
+assets['/minichord.webmanifest'].body = JSON.stringify(manifest);
 assets['/'] = assets['/index.html'];
 
 const bundle = await build({

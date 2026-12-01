@@ -3,6 +3,7 @@ import {
   type ModuleKind, type PlayingInput, type PlayingWindow, type SharedHarmony,
 } from './instrument.ts';
 import { renderKnobs } from './module-knobs.ts';
+import { setupModulePicker } from './module-picker.ts';
 import type { Arpeggiator } from './arpeggiator.ts';
 
 type Dispatch = (input: PlayingInput, audioDelay?: number) => void;
@@ -26,11 +27,10 @@ export function mountPlayingWindow(
 ): ModuleView & { silence: (keepArpArmed?: boolean) => void } {
   const template = document.querySelector<HTMLTemplateElement>('#module-window-template')!;
   host.append(template.content.cloneNode(true));
-  const select = host.querySelector<HTMLSelectElement>('.module-picker')!;
   const content = host.querySelector<HTMLElement>('.module-content')!;
   const knobs = host.querySelector<HTMLElement>('.module-knobs')!;
   const instrument = new Instrument(slot, shared);
-  select.setAttribute('aria-label', 'Модуль — ' + host.getAttribute('aria-label'));
+  const picker = setupModulePicker(host, slot, select);
   let current = initial;
   let view = mount(initial);
 
@@ -41,7 +41,7 @@ export function mountPlayingWindow(
   }
 
   function mount(kind: ModuleKind): ModuleView {
-    select.value = kind;
+    picker.showCurrent(kind);
     host.dataset.module = kind;
     if (kind === 'chord') return mountChords(content, knobs, instrument, dispatch);
     if (kind === 'harp') return mountHarp(content, knobs, instrument, dispatch);
@@ -52,20 +52,24 @@ export function mountPlayingWindow(
     if (keepArpArmed) arp.stop();
     else arp.setArmed(false);
     dispatch({ type: 'silence' });
-    view.releaseInputs();
+    releaseInputs();
     view.refresh();
   }
 
-  select.addEventListener('change', () => {
-    const next = select.value as ModuleKind;
+  function select(next: ModuleKind): void {
     if (next === current) return;
     silence();
     current = next;
     view = mount(current);
     syncArps();
-  });
+  }
 
-  return { silence, releaseInputs: () => view.releaseInputs(), refresh: () => view.refresh() };
+  function releaseInputs(): void {
+    picker.close();
+    view.releaseInputs();
+  }
+
+  return { silence, releaseInputs, refresh: () => view.refresh() };
 }
 
 function mountArpeggiator(

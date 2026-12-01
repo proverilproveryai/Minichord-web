@@ -32,7 +32,10 @@ test('prefers local network links over VPN and self-assigned addresses', () => {
 
 test('serves the instrument and accepts just one browser with the session key and origin', async t => {
   const receiver = await startReceiver({
-    assets: { '/': { type: 'text/html', body: 'Minichord' } },
+    assets: {
+      '/': { type: 'text/html', body: 'Minichord' },
+      '/icon.png': { type: 'image/png', body: 'iVBORw0KGgo=', encoding: 'base64' },
+    },
     emit() {},
     host: '127.0.0.1',
     port: 0,
@@ -40,6 +43,9 @@ test('serves the instrument and accepts just one browser with the session key an
   t.after(() => receiver.close());
   const url = new URL(receiver.urls[0]);
   assert.equal(await (await fetch(url)).text(), 'Minichord');
+  const icon = await fetch(new URL('/icon.png', url));
+  assert.equal(icon.headers.get('Content-Type'), 'image/png');
+  assert.deepEqual(Buffer.from(await icon.arrayBuffer()), Buffer.from('89504e470d0a1a0a', 'hex'));
   assert.equal((await fetch(new URL('/missing', url))).status, 404);
   await assert.rejects(once(session(url, 'https://other.invalid'), 'open'), /403/);
   const wrongKey = new URL(url);

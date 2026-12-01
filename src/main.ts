@@ -1,13 +1,15 @@
 import './style.css';
 import { mountInstrument } from './instrument-ui.ts';
 import { isLivePage } from './live-network.ts';
+import { currentLiveToken, mountLiveLinkForm } from './live-link-ui.ts';
 
 const live = isLivePage();
 if (live) window.addEventListener('hashchange', () => location.reload());
-const standalone = !live && (
+const standalone =
   window.matchMedia('(display-mode: standalone)').matches ||
-  (navigator as Navigator & { standalone?: boolean }).standalone === true
-);
+  (navigator as Navigator & { standalone?: boolean }).standalone === true;
+const appleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 const entry = document.querySelector<HTMLElement>('#entry')!;
 const enter = document.querySelector<HTMLButtonElement>('#enter-fullscreen')!;
@@ -23,11 +25,17 @@ function showInstrument(): void {
   if (!application) {
     application = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
     document.body.append(application);
-    instrument = mountInstrument();
+    instrument = mountInstrument(!standalone);
+    if (standalone && !live) {
+      const back = application.querySelector<HTMLButtonElement>('#back-to-launcher')!;
+      back.hidden = false;
+      back.addEventListener('click', leaveInstrument);
+    }
   }
   entry.hidden = true;
   application.hidden = false;
-  instrument?.openChords();
+  if (live && !currentLiveToken()) instrument?.openConnection();
+  else instrument?.openChords();
 }
 
 function leaveInstrument(): void {
@@ -50,13 +58,18 @@ function requestFailed(): void {
   enter.focus();
 }
 
-if (standalone) {
+if (standalone && live) {
   showInstrument();
+} else if (standalone) {
+  enter.textContent = 'Играть автономно';
+  enter.addEventListener('click', showInstrument);
+  mountLiveLinkForm(document.querySelector<HTMLElement>('#launch-live')!);
+} else if (appleMobile) {
+  enter.hidden = true;
+  showMessage('Откройте меню «Поделиться» в Safari, выберите «На экран “Домой”» и включите «Открывать как веб-приложение». Затем запустите Minichord со значка.');
 } else if (!document.fullscreenEnabled || typeof target.requestFullscreen !== 'function') {
   enter.hidden = true;
-  showMessage(live
-    ? 'Откройте ссылку Live на iPad или Android с поддержкой полноэкранного режима.'
-    : 'На iPhone откройте страницу в Safari. В меню «Поделиться» выберите «На экран “Домой”», включите «Открывать как веб-приложение» и запустите Minichord с экрана «Домой».');
+  showMessage('В этом браузере для страницы недоступен полноэкранный режим.');
 } else {
   enter.addEventListener('click', () => {
     if (requesting) return;

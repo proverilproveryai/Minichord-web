@@ -69,7 +69,6 @@ function knob(
   control.addEventListener('pointerdown', event => {
     if (event.button !== 0 || drag) return;
     event.preventDefault();
-    input.focus({ preventScroll: true });
     control.setPointerCapture(event.pointerId);
     drag = { pointer: event.pointerId, y: event.clientY, value: input.valueAsNumber };
   });

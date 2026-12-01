@@ -38,7 +38,7 @@ export async function startReceiver({ assets, emit, host = '0.0.0.0', port = 876
       'Content-Type': asset.type,
       'Cache-Control': 'no-store',
       'Referrer-Policy': 'no-referrer',
-    }).end(request.method === 'HEAD' ? undefined : asset.body);
+    }).end(request.method === 'HEAD' ? undefined : asset.body, asset.encoding);
   });
 
   server.on('upgrade', (request, socket, head) => {

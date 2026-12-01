@@ -2,6 +2,7 @@ import { LiveTransport } from './live-transport.ts';
 import { MidiOutput, type MidiRoute } from './midi.ts';
 import { setupMidiRouting } from './midi-routing.ts';
 import type { TransportSource } from './transport.ts';
+import { rememberLiveToken } from './live-link-ui.ts';
 
 export function isLivePage(): boolean {
   return document.querySelector('meta[name="minichord-live"][content="local"]') !== null;
@@ -89,6 +90,7 @@ export function setupLiveNetwork(
       switch (message?.type) {
         case 'hello':
           active = true;
+          rememberLiveToken(token);
           lastPing = -Infinity;
           applyRoutes();
           timer = window.setInterval(tick, 50);
@@ -121,8 +123,8 @@ export function setupLiveNetwork(
       button.disabled = false;
       button.textContent = 'Переподключиться к Live';
       status.textContent = wasConnected
-        ? 'Связь с Live прервана. Проверьте Wi-Fi и нажмите «Переподключиться к Live». После перезапуска приёмника откройте новый адрес.'
-        : 'Live не принял подключение. Откройте свежий полный адрес из устройства и закройте другие вкладки Minichord, подключённые к Live.';
+        ? 'Связь с Live прервана. Проверьте Wi-Fi. Если Max перезапускался, вставьте свежую ссылку.'
+        : 'Live не принял подключение. Вставьте свежую ссылку из Max и закройте другие приложения Minichord, подключённые к Live.';
     });
   }
 

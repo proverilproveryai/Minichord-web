@@ -8,7 +8,11 @@ function element<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
 }
 
-export function mountInstrument(): { silence: () => void; openChords: () => void } {
+export function mountInstrument(suspendOnBlur: boolean): {
+  silence: () => void;
+  openChords: () => void;
+  openConnection: () => void;
+} {
   const audioButton = element<HTMLButtonElement>('audio');
   const harmony = new SharedHarmony();
   const synth = new Synth();
@@ -99,7 +103,7 @@ export function mountInstrument(): { silence: () => void; openChords: () => void
   const suspend = () => silence();
   document.addEventListener('visibilitychange', () => { if (document.hidden) suspend(); });
   window.addEventListener('pagehide', suspend);
-  window.addEventListener('blur', suspend);
+  if (suspendOnBlur) window.addEventListener('blur', suspend);
   window.screen.orientation?.addEventListener('change', suspend);
   window.matchMedia('(orientation: landscape)').addEventListener('change', suspend);
 
@@ -158,5 +162,5 @@ export function mountInstrument(): { silence: () => void; openChords: () => void
     }
   });
 
-  return { silence, openChords };
+  return { silence, openChords, openConnection: () => openSection(2, true) };
 }

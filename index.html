@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#231b25">
+  <meta name="referrer" content="no-referrer">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="manifest" href="%BASE_URL%minichord.webmanifest">
   <link rel="apple-touch-icon" href="%BASE_URL%minichord-192.png">
   <meta name="description" content="Сенсорный браузерный инструмент с аккордами и арфой.">
@@ -14,6 +16,7 @@
     <h1>Minichord <span>Web</span></h1>
     <button type="button" class="primary" id="enter-fullscreen">Развернуть на весь экран</button>
     <p id="fullscreen-status" role="status" hidden></p>
+    <div id="launch-live"></div>
   </main>
 
   <template id="instrument-template">
@@ -68,6 +71,9 @@
         </div>
       </section>
       <section id="panel-connection" class="settings midi" role="tabpanel" aria-labelledby="tab-connection" hidden>
+        <button type="button" id="back-to-launcher" hidden>Выбор режима</button>
+        <div id="local-live-link" hidden></div>
+        <a id="back-to-standalone" href="https://proverilproveryai.github.io/Minichord-web/" hidden>Играть автономно</a>
         <fieldset id="internal-transport" hidden>
           <legend>Внутренний Clock</legend>
           <div class="transport-controls">
@@ -107,14 +113,26 @@
   </template>
   <template id="module-window-template">
     <div class="module-main">
-      <select class="module-picker">
-        <option value="chord">Аккорды</option>
-        <option value="harp">Арфа</option>
-        <option value="arp">Арпеджиатор</option>
-      </select>
+      <div class="module-picker">
+        <button type="button" class="module-choice" aria-expanded="false"></button>
+        <div class="module-options" role="group" aria-label="Выбор модуля" hidden>
+          <button type="button" data-kind="chord" aria-pressed="false">Аккорды</button>
+          <button type="button" data-kind="harp" aria-pressed="false">Арфа</button>
+          <button type="button" data-kind="arp" aria-pressed="false">Арпеджиатор</button>
+        </div>
+      </div>
       <div class="module-content"></div>
     </div>
     <div class="module-knobs" role="group" aria-label="Параметры модуля"></div>
+  </template>
+  <template id="live-link-template">
+    <form class="live-link" hidden>
+      <label>Ссылка из Ableton Live
+        <input type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+      </label>
+      <button type="submit">Открыть Live</button>
+      <p role="status"></p>
+    </form>
   </template>
   <template id="chord-module-template">
     <div class="chords">

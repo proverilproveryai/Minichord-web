@@ -4,6 +4,7 @@ import { PLAYING_WINDOWS, type PlayingWindow } from './instrument.ts';
 import { isLivePage, setupLiveNetwork } from './live-network.ts';
 import { setupMidiRouting } from './midi-routing.ts';
 import { InternalTransport, type TransportSource } from './transport.ts';
+import { currentLiveToken, mountLiveLinkForm } from './live-link-ui.ts';
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const selected = <P extends MIDIPort>(ports: ReadonlyMap<string, P> | undefined, id: string) => {
@@ -18,10 +19,12 @@ export function setupMidiPanel(
   const button = get<HTMLButtonElement>('midi-enable');
   const status = get('midi-status');
   if (isLivePage()) {
-    const liveToken = /^#live=([a-f0-9]{32})$/.exec(location.hash)?.[1];
+    mountLiveLinkForm(get('local-live-link'), true);
+    get('back-to-standalone').hidden = new URLSearchParams(location.search).get('from') !== 'pages';
+    const liveToken = currentLiveToken();
     if (liveToken) return setupLiveNetwork(liveToken, silence, transportChanged);
     button.hidden = true;
-    status.textContent = 'Для подключения откройте полный адрес из Minichord Wi-Fi в Ableton Live, включая часть #live=…';
+    status.textContent = 'Нажмите Start в Minichord Wi-Fi и вставьте полную ссылку сюда.';
     return { midi: new MidiOutput(), transport: { read: () => ({ state: 'waiting' }) } };
   }
   const transport = setupInternalTransport(transportChanged);
