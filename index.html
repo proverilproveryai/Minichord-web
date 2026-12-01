@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#231b25">
+  <link rel="manifest" href="%BASE_URL%minichord.webmanifest">
+  <link rel="apple-touch-icon" href="%BASE_URL%minichord-192.png">
   <meta name="description" content="Сенсорный браузерный инструмент с аккордами и арфой.">
   <title>Minichord Web</title>
 </head>
@@ -26,21 +28,7 @@
         <button type="button" id="tab-connection" role="tab" aria-controls="panel-connection" aria-selected="false" tabindex="-1">Подключение</button>
       </div>
       <section id="panel-chords" class="playing-area" role="tabpanel" aria-labelledby="tab-chords">
-        <div class="chords">
-          <div class="display">
-            <div><span>Аккорд</span><output id="harmony">C</output></div>
-            <button type="button" id="hold" aria-pressed="false">Hold</button>
-          </div>
-          <div id="matrix" class="matrix" role="group" aria-label="Кнопки аккордов"></div>
-          <div class="chord-footer">
-            <button type="button" id="sharp" class="sharp" aria-label="Повысить на полутон" aria-pressed="false">♯</button>
-            <p>Сочетайте кнопки одного столбца, чтобы менять тип аккорда. Кнопка другого столбца подменяет основной тон.</p>
-          </div>
-        </div>
-        <section class="harp-section" aria-labelledby="harp-title">
-          <h2 id="harp-title">Арфа</h2>
-          <div class="harp" id="harp"></div>
-        </section>
+        <section id="upper-window" class="module-window" aria-label="Верхнее окно"></section>
       </section>
       <section id="panel-synths" class="settings" role="tabpanel" aria-labelledby="tab-synths" hidden>
         <fieldset class="mode-control">
@@ -52,20 +40,20 @@
         </fieldset>
         <div class="settings-grid">
           <fieldset>
-            <legend>Аккорды</legend>
-            <div class="segments" id="chord-synth" role="group" aria-label="Синтезатор аккордов">
+            <legend>Верхнее окно</legend>
+            <div class="segments" id="upper-synth" role="group" aria-label="Синтезатор верхнего окна">
               <button type="button" data-value="A" aria-pressed="true">A</button>
               <button type="button" data-value="B" aria-pressed="false">B</button>
             </div>
-            <label>Громкость <input id="chord-volume" type="range" min="0" max="100" value="55"></label>
+            <label>Громкость <input id="upper-volume" type="range" min="0" max="100" value="55"></label>
           </fieldset>
           <fieldset>
-            <legend>Арфа</legend>
-            <div class="segments" id="harp-synth" role="group" aria-label="Синтезатор арфы">
+            <legend>Нижнее окно</legend>
+            <div class="segments" id="lower-synth" role="group" aria-label="Синтезатор нижнего окна">
               <button type="button" data-value="A" aria-pressed="false">A</button>
               <button type="button" data-value="B" aria-pressed="true">B</button>
             </div>
-            <label>Громкость <input id="harp-volume" type="range" min="0" max="100" value="80"></label>
+            <label>Громкость <input id="lower-volume" type="range" min="0" max="100" value="80"></label>
           </fieldset>
           <fieldset>
             <legend>Синтезатор A</legend>
@@ -80,6 +68,13 @@
         </div>
       </section>
       <section id="panel-connection" class="settings midi" role="tabpanel" aria-labelledby="tab-connection" hidden>
+        <fieldset id="internal-transport" hidden>
+          <legend>Внутренний Clock</legend>
+          <div class="transport-controls">
+            <label>BPM <input id="transport-bpm" type="number" inputmode="decimal" min="30" max="300" step="any" value="120" required></label>
+            <button type="button" id="transport-toggle">Start</button>
+          </div>
+        </fieldset>
         <button type="button" id="midi-enable">Подключить MIDI</button>
         <div id="midi-mode" role="group" aria-labelledby="midi-mode-label" hidden>
           <span id="midi-mode-label">MIDI-маршрут</span>
@@ -89,16 +84,16 @@
           </div>
         </div>
         <div id="midi-routes" class="settings-grid midi-routes" hidden>
-          <fieldset><legend id="midi-primary-label">Аккорды</legend>
-            <label>Выход <select id="chord-port"></select></label>
-            <label>Канал <select id="chord-channel"></select></label>
+          <fieldset><legend id="midi-primary-label">Верхнее окно</legend>
+            <label>Выход <select id="upper-port"></select></label>
+            <label>Канал <select id="upper-channel"></select></label>
           </fieldset>
-          <fieldset id="midi-harp-route"><legend>Арфа</legend>
-            <label>Выход <select id="harp-port"></select></label>
-            <label>Канал <select id="harp-channel"></select></label>
+          <fieldset id="midi-lower-route"><legend>Нижнее окно</legend>
+            <label>Выход <select id="lower-port"></select></label>
+            <label>Канал <select id="lower-channel"></select></label>
           </fieldset>
         </div>
-        <label id="clock-input" hidden>Источник Clock <select id="clock-port"></select></label>
+        <label id="clock-input" hidden>Вход Clock (монитор) <select id="clock-port"></select></label>
         <p id="midi-status" role="status"></p>
         <p id="live-help" hidden>Для Ableton Live по Wi-Fi нажмите Start в Minichord Wi-Fi и откройте на планшете полный адрес из устройства.</p>
         <div id="clock-monitor" class="clock-monitor" hidden>
@@ -107,7 +102,35 @@
           <small id="clock-stats"></small>
         </div>
       </section>
+      <section id="lower-window" class="module-window" aria-label="Нижнее окно"></section>
     </main>
+  </template>
+  <template id="module-window-template">
+    <div class="module-main">
+      <select class="module-picker">
+        <option value="chord">Аккорды</option>
+        <option value="harp">Арфа</option>
+        <option value="arp">Арпеджиатор</option>
+      </select>
+      <div class="module-content"></div>
+    </div>
+    <div class="module-knobs" role="group" aria-label="Параметры модуля"></div>
+  </template>
+  <template id="chord-module-template">
+    <div class="chords">
+      <div class="display">
+        <output class="harmony" aria-label="Текущий аккорд">C</output>
+        <button type="button" class="hold" aria-pressed="false">Hold</button>
+        <button type="button" class="sharp" aria-label="Повысить на полутон" aria-pressed="false">♯</button>
+      </div>
+      <div class="matrix" role="group" aria-label="Кнопки аккордов"></div>
+    </div>
+  </template>
+  <template id="arp-module-template">
+    <div class="arp-controls">
+      <output class="harmony" aria-label="Текущий аккорд">C</output>
+      <button type="button" class="arp-toggle" aria-pressed="false">Играть</button>
+    </div>
   </template>
   <script type="module" src="/src/main.ts"></script>
 </body>

@@ -25,7 +25,9 @@ async function collect(directory) {
 
 await collect(root);
 if (!assets['/index.html']) throw new Error('Missing built index.html');
-assets['/index.html'].body = assets['/index.html'].body.replace('<head>', '<head>\n  <meta name="minichord-live" content="local">');
+assets['/index.html'].body = assets['/index.html'].body
+  .replace('<head>', '<head>\n  <meta name="minichord-live" content="local">')
+  .replace(/^[\t ]*<link rel="(?:manifest|apple-touch-icon)"[^>]*>\r?\n/gm, '');
 assets['/'] = assets['/index.html'];
 
 const bundle = await build({

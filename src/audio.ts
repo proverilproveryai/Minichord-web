@@ -1,18 +1,18 @@
-import type { NoteEvent, Part } from './instrument.ts';
+import { DEFAULT_VELOCITY, PLAYING_WINDOWS, type NoteEvent, type PlayingWindow } from './instrument.ts';
 
-type Voice = { oscillator: OscillatorNode; releaseGain: GainNode; startedAt: number };
+type Voice = { oscillator: OscillatorNode; releaseGain: GainNode; startedAt: number; minDuration: number };
 export type SynthSlot = 'A' | 'B';
 
 export class Synth {
   private context?: AudioContext;
-  private buses?: Record<Part, GainNode>;
+  private buses?: Record<PlayingWindow, GainNode>;
   private outputs?: Record<SynthSlot, GainNode>;
-  private sends?: Record<Part, Record<SynthSlot, GainNode>>;
+  private sends?: Record<PlayingWindow, Record<SynthSlot, GainNode>>;
   private voices = new Map<string, Voice>();
   private sounding = new Set<Voice>();
-  private readonly levels: Record<Part, number> = { chord: 0.55, harp: 0.8 };
+  private readonly levels: Record<PlayingWindow, number> = { upper: 0.55, lower: 0.8 };
   private readonly outputLevels: Record<SynthSlot, number> = { A: 1, B: 1 };
-  private readonly routes: Record<Part, SynthSlot> = { chord: 'A', harp: 'A' };
+  private readonly routes: Record<PlayingWindow, SynthSlot> = { upper: 'A', lower: 'B' };
 
   onStateChange?: (state: AudioContextState) => void;
 
@@ -41,9 +41,9 @@ export class Synth {
     return this.context?.state;
   }
 
-  setVolume(part: Part, volume: number): void {
-    this.levels[part] = volume;
-    const bus = this.buses?.[part];
+  setVolume(window: PlayingWindow, volume: number): void {
+    this.levels[window] = volume;
+    const bus = this.buses?.[window];
     if (bus && this.context) bus.gain.setTargetAtTime(volume, this.context.currentTime, 0.015);
   }
 
@@ -53,10 +53,10 @@ export class Synth {
     if (output && this.context) output.gain.setTargetAtTime(level, this.context.currentTime, 0.015);
   }
 
-  setRoute(part: Part, target: SynthSlot): void {
-    if (this.routes[part] === target) return;
-    this.routes[part] = target;
-    const sends = this.sends?.[part];
+  setRoute(window: PlayingWindow, target: SynthSlot): void {
+    if (this.routes[window] === target) return;
+    this.routes[window] = target;
+    const sends = this.sends?.[window];
     if (!sends || !this.context) return;
     const now = this.context.currentTime;
     sends.A.gain.setTargetAtTime(Number(target === 'A'), now, 0.015);
@@ -67,8 +67,26 @@ export class Synth {
     if (!this.context) return;
     for (const event of events) {
       if (event.type === 'noteOff') this.release(event);
-      else if (this.context.state === 'running') this.start(event, delay);
+      else if (this.context.state === 'running') {
+        const id = event.window + ':' + event.voice;
+        const existing = this.voices.get(id);
+        if (existing) this.end(existing, true);
+        this.voices.set(id, this.start(event, this.context.currentTime + delay));
+      }
     }
+  }
+
+  scheduleArpeggio(event: Extract<NoteEvent, { type: 'noteOn' }>, at: number, until: number): () => void {
+    const context = this.context;
+    if (!context || context.state !== 'running') return () => {};
+    const now = performance.now();
+    const audioNow = context.currentTime;
+    const onset = audioNow + Math.max(0, at - now) / 1000;
+    const releaseAt = onset + (until - at) / 1000;
+    const voice = this.start(event, onset);
+    voice.releaseGain.gain.setTargetAtTime(0, releaseAt, 0.008);
+    voice.oscillator.stop(releaseAt + 0.05);
+    return () => { if (this.sounding.has(voice)) this.end(voice, true); };
   }
 
   silence(): void {
@@ -87,17 +105,17 @@ export class Synth {
       outputs[slot].gain.value = this.outputLevels[slot];
       outputs[slot].connect(limiter);
     }
-    const buses = { chord: context.createGain(), harp: context.createGain() };
+    const buses = { upper: context.createGain(), lower: context.createGain() };
     const sends = {
-      chord: { A: context.createGain(), B: context.createGain() },
-      harp: { A: context.createGain(), B: context.createGain() },
+      upper: { A: context.createGain(), B: context.createGain() },
+      lower: { A: context.createGain(), B: context.createGain() },
     };
-    for (const part of ['chord', 'harp'] as const) {
-      buses[part].gain.value = this.levels[part];
+    for (const window of PLAYING_WINDOWS) {
+      buses[window].gain.value = this.levels[window];
       for (const slot of ['A', 'B'] as const) {
-        const send = sends[part][slot];
-        send.gain.value = Number(this.routes[part] === slot);
-        buses[part].connect(send);
+        const send = sends[window][slot];
+        send.gain.value = Number(this.routes[window] === slot);
+        buses[window].connect(send);
         send.connect(outputs[slot]);
       }
     }
@@ -111,25 +129,22 @@ export class Synth {
     return context;
   }
 
-  private start(event: NoteEvent, delay: number): void {
+  private start(event: Extract<NoteEvent, { type: 'noteOn' }>, onset: number): Voice {
     const context = this.context!;
-    const id = event.part + ':' + event.voice;
-    const existing = this.voices.get(id);
-    if (existing) this.end(existing, true);
     const oscillator = context.createOscillator();
     const gain = context.createGain();
     const releaseGain = context.createGain();
-    const onset = context.currentTime + delay;
-    const harp = event.part === 'harp';
+    const harp = event.timbre === 'harp';
+    const velocity = event.velocity / DEFAULT_VELOCITY;
     oscillator.type = harp ? 'sine' : 'triangle';
     oscillator.frequency.value = 440 * 2 ** ((event.note - 69) / 12);
     gain.gain.setValueAtTime(0, onset);
-    gain.gain.linearRampToValueAtTime(harp ? 0.22 : 0.11, onset + (harp ? 0.007 : 0.045));
-    if (harp) gain.gain.setTargetAtTime(0.045, onset + 0.007, 0.16);
+    gain.gain.linearRampToValueAtTime(velocity * (harp ? 0.22 : 0.11), onset + (harp ? 0.007 : 0.045));
+    if (harp) gain.gain.setTargetAtTime(velocity * 0.045, onset + 0.007, 0.16);
     oscillator.connect(gain);
     gain.connect(releaseGain);
-    releaseGain.connect(this.buses![event.part]);
-    const voice = { oscillator, releaseGain, startedAt: onset };
+    releaseGain.connect(this.buses![event.window]);
+    const voice = { oscillator, releaseGain, startedAt: onset, minDuration: harp ? 0.024 : 0.035 };
     oscillator.onended = () => {
       this.sounding.delete(voice);
       oscillator.disconnect();
@@ -138,15 +153,15 @@ export class Synth {
     };
     oscillator.start(onset);
     this.sounding.add(voice);
-    this.voices.set(id, voice);
+    return voice;
   }
 
   private release(event: NoteEvent): void {
-    const id = event.part + ':' + event.voice;
+    const id = event.window + ':' + event.voice;
     const voice = this.voices.get(id);
     if (!voice) return;
     this.voices.delete(id);
-    this.end(voice, false, event.part === 'harp' ? 0.024 : 0.035);
+    this.end(voice, false, voice.minDuration);
   }
 
   private end(voice: Voice, immediate: boolean, minDuration = 0): void {

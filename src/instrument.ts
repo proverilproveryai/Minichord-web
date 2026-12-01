@@ -28,13 +28,19 @@ export const nameOfPitch = (note: number) => PITCH_NAMES[note % 12];
 
 export type ChordMask = keyof typeof CHORDS;
 export type RowMask = (typeof ROWS)[number]['mask'];
-export type Part = 'chord' | 'harp';
+export const PLAYING_WINDOWS = ['upper', 'lower'] as const;
+export type PlayingWindow = (typeof PLAYING_WINDOWS)[number];
+export type ModuleKind = 'chord' | 'harp' | 'arp';
+export const DEFAULT_VELOCITY = 90;
+
 export type NoteEvent = {
-  type: 'noteOn' | 'noteOff';
   voice: string;
-  part: Part;
+  window: PlayingWindow;
   note: number;
-};
+} & (
+  | { type: 'noteOn'; timbre: 'chord' | 'harp'; velocity: number }
+  | { type: 'noteOff' }
+);
 
 export type Harmony = {
   column: number;
@@ -48,7 +54,7 @@ export type Harmony = {
 
 type Control = { kind: 'chord'; column: number; row: RowMask } | { kind: 'sharp' };
 type StringVoice = { string: number; note: number };
-type Input =
+export type PlayingInput =
   | { type: 'down'; id: string; control: Control }
   | { type: 'string'; id: string; string: number }
   | { type: 'up'; id: string }
@@ -67,15 +73,43 @@ export function resolveHarmony(column: number, mask: ChordMask, sharp: boolean, 
   return { column, mask, sharp, slash, label, chord, harp };
 }
 
+export class SharedHarmony {
+  current = resolveHarmony(1, 1, false, null);
+}
+
 export class Instrument {
-  harmony = resolveHarmony(1, 1, false, null);
   hold = false;
+  readonly chordSettings = { octave: 0, velocity: DEFAULT_VELOCITY, inversion: 0, spread: 0 };
+  readonly harpSettings = { octave: 0, velocity: DEFAULT_VELOCITY, octaves: 4, order: 0 };
   private controls = new Map<string, Control>();
   private strings = new Map<string, StringVoice>();
   private chord: readonly number[] = [];
   private rootColumn: number | null = null;
+  private readonly window: PlayingWindow;
+  private readonly shared: SharedHarmony;
 
-  dispatch(input: Input): NoteEvent[] {
+  constructor(window: PlayingWindow, shared = new SharedHarmony()) {
+    this.window = window;
+    this.shared = shared;
+  }
+
+  get harmony(): Harmony {
+    return this.shared.current;
+  }
+
+  harpNote(string: number): number | undefined {
+    const { octave, octaves, order } = this.harpSettings;
+    if (string < 0 || string >= octaves * 3) return;
+    const index = order === 0 ? string : Math.floor(string / 3) * 3 + 2 - string % 3;
+    const note = this.harmony.harp[index];
+    return note === undefined ? undefined : note + octave * 12;
+  }
+
+  hasStringVoice(id: string): boolean {
+    return this.strings.has(id);
+  }
+
+  dispatch(input: PlayingInput): NoteEvent[] {
     const events: NoteEvent[] = [];
     switch (input.type) {
       case 'down':
@@ -90,10 +124,13 @@ export class Instrument {
         const previous = this.strings.get(input.id);
         if (this.controls.has(input.id) || previous?.string === input.string) break;
         this.releaseString(input.id, events);
-        const note = this.harmony.harp[input.string];
+        const note = this.harpNote(input.string);
         if (note === undefined) break;
         this.strings.set(input.id, { string: input.string, note });
-        events.push({ type: 'noteOn', voice: input.id, part: 'harp', note });
+        events.push({
+          type: 'noteOn', window: this.window, voice: input.id, note,
+          timbre: 'harp', velocity: this.harpSettings.velocity,
+        });
         break;
       }
       case 'up':
@@ -141,16 +178,36 @@ export class Instrument {
       else if (slash === null || control.column > slash) slash = control.column;
     }
     if (!mask) return;
-    this.harmony = resolveHarmony(this.rootColumn, mask as ChordMask, sharp, slash);
-    this.setChord(this.harmony.chord, events);
+    this.shared.current = resolveHarmony(this.rootColumn, mask as ChordMask, sharp, slash);
+    this.setChord(this.chordNotes(), events);
+  }
+
+  private chordNotes(): number[] {
+    const { octave, inversion, spread } = this.chordSettings;
+    const notes = this.harmony.chord.map(note => note + octave * 12);
+    if (inversion > 0) {
+      notes.sort((a, b) => a - b);
+      notes.push(...notes.splice(0, inversion).map(note => note + 12));
+      notes.sort((a, b) => a - b);
+    }
+    if (spread > 0) {
+      const highest = notes.lastIndexOf(Math.max(...notes));
+      notes[highest] += 12;
+    }
+    return notes;
   }
 
   private setChord(next: readonly number[], events: NoteEvent[]): void {
     this.chord.forEach((note, slot) => {
-      if (next[slot] !== note) events.push({ type: 'noteOff', voice: String(slot), part: 'chord', note });
+      if (next[slot] !== note) events.push({ type: 'noteOff', window: this.window, voice: String(slot), note });
     });
     next.forEach((note, slot) => {
-      if (this.chord[slot] !== note) events.push({ type: 'noteOn', voice: String(slot), part: 'chord', note });
+      if (this.chord[slot] !== note) {
+        events.push({
+          type: 'noteOn', window: this.window, voice: String(slot), note,
+          timbre: 'chord', velocity: this.chordSettings.velocity,
+        });
+      }
     });
     this.chord = next;
   }
@@ -159,6 +216,6 @@ export class Instrument {
     const voice = this.strings.get(id);
     if (!voice) return;
     this.strings.delete(id);
-    events.push({ type: 'noteOff', voice: id, part: 'harp', note: voice.note });
+    events.push({ type: 'noteOff', window: this.window, voice: id, note: voice.note });
   }
 }

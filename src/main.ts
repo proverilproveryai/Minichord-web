@@ -2,7 +2,12 @@ import './style.css';
 import { mountInstrument } from './instrument-ui.ts';
 import { isLivePage } from './live-network.ts';
 
-if (isLivePage()) window.addEventListener('hashchange', () => location.reload());
+const live = isLivePage();
+if (live) window.addEventListener('hashchange', () => location.reload());
+const standalone = !live && (
+  window.matchMedia('(display-mode: standalone)').matches ||
+  (navigator as Navigator & { standalone?: boolean }).standalone === true
+);
 
 const entry = document.querySelector<HTMLElement>('#entry')!;
 const enter = document.querySelector<HTMLButtonElement>('#enter-fullscreen')!;
@@ -14,6 +19,7 @@ let instrument: ReturnType<typeof mountInstrument> | undefined;
 let requesting = false;
 
 function showInstrument(): void {
+  target.dataset.performance = '';
   if (!application) {
     application = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
     document.body.append(application);
@@ -22,6 +28,14 @@ function showInstrument(): void {
   entry.hidden = true;
   application.hidden = false;
   instrument?.openChords();
+}
+
+function leaveInstrument(): void {
+  instrument?.silence();
+  if (application) application.hidden = true;
+  delete target.dataset.performance;
+  entry.hidden = false;
+  enter.focus();
 }
 
 function showMessage(message: string): void {
@@ -36,9 +50,13 @@ function requestFailed(): void {
   enter.focus();
 }
 
-if (!document.fullscreenEnabled || typeof target.requestFullscreen !== 'function') {
-  enter.disabled = true;
-  showMessage('В этом браузере для страницы недоступен полноэкранный режим.');
+if (standalone) {
+  showInstrument();
+} else if (!document.fullscreenEnabled || typeof target.requestFullscreen !== 'function') {
+  enter.hidden = true;
+  showMessage(live
+    ? 'Откройте ссылку Live на iPad или Android с поддержкой полноэкранного режима.'
+    : 'На iPhone откройте страницу в Safari. В меню «Поделиться» выберите «На экран “Домой”», включите «Открывать как веб-приложение» и запустите Minichord с экрана «Домой».');
 } else {
   enter.addEventListener('click', () => {
     if (requesting) return;
@@ -54,10 +72,7 @@ if (!document.fullscreenEnabled || typeof target.requestFullscreen !== 'function
       enter.disabled = false;
       showInstrument();
     } else if (document.fullscreenElement !== target && application && !application.hidden) {
-      instrument?.silence();
-      application.hidden = true;
-      entry.hidden = false;
-      enter.focus();
+      leaveInstrument();
     }
   });
 }

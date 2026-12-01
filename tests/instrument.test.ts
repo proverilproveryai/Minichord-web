@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Instrument, type ChordMask, type NoteEvent, type RowMask } from '../src/instrument.ts';
+import { Instrument, SharedHarmony, type ChordMask, type NoteEvent, type RowMask } from '../src/instrument.ts';
 
 const rootOffsets = [5, 0, 7, 2, 9, 4, 11];
 const expected = [
@@ -19,7 +19,7 @@ test('all 98 root, voicing and sharp combinations produce the reference chord an
   rootOffsets.forEach((root, column) => {
     for (const [mask, offsets] of expected) {
       for (const raised of [false, true]) {
-        const instrument = new Instrument();
+        const instrument = new Instrument('upper');
         if (raised) assert.deepEqual(sharp(instrument), []);
         for (const row of [1, 2, 4] as const) {
           if (mask & row) down(instrument, String(row), column, row);
@@ -37,16 +37,16 @@ test('all 98 root, voicing and sharp combinations produce the reference chord an
 });
 
 test('starting harp plays C while the chord is silent', () => {
-  const instrument = new Instrument();
+  const instrument = new Instrument('upper');
   assert.equal(instrument.harmony.label, 'C');
   assert.deepEqual(instrument.dispatch({ type: 'silence' }), []);
   assert.deepEqual(instrument.dispatch({ type: 'string', id: 'finger', string: 0 }), [
-    { type: 'noteOn', voice: 'finger', part: 'harp', note: 60 },
+    { type: 'noteOn', window: 'upper', voice: 'finger', note: 60, timbre: 'harp', velocity: 90 },
   ]);
 });
 
 test('slash replaces the first position, and sharp raises both chord and slash note', () => {
-  const instrument = new Instrument();
+  const instrument = new Instrument('upper');
   down(instrument, 'A', 4, 2);
   down(instrument, 'E', 5);
   assert.equal(instrument.harmony.label, 'Am/E');
@@ -60,7 +60,7 @@ test('slash replaces the first position, and sharp raises both chord and slash n
 });
 
 test('multiple slash buttons use matrix order, and a released root can be replaced', () => {
-  const instrument = new Instrument();
+  const instrument = new Instrument('upper');
   down(instrument, 'C', 1);
   down(instrument, 'B', 6);
   down(instrument, 'G', 2);
@@ -72,7 +72,7 @@ test('multiple slash buttons use matrix order, and a released root can be replac
 });
 
 test('releases keep the last harmony and the last matrix release stops the chord', () => {
-  const instrument = new Instrument();
+  const instrument = new Instrument('upper');
   down(instrument, 'root', 1);
   const changes = down(instrument, 'seventh', 1, 4);
   assert.deepEqual(changes.map(({ type, note }) => [type, note]), [
@@ -85,14 +85,14 @@ test('releases keep the last harmony and the last matrix release stops the chord
 });
 
 test('held harp voices keep original notes while new touches use the new harmony', () => {
-  const instrument = new Instrument();
+  const instrument = new Instrument('upper');
   const harp = (id: string, string: number) => instrument.dispatch({ type: 'string', id, string });
   assert.equal(harp('first', 0)[0].note, 60);
   down(instrument, 'G', 2);
   assert.deepEqual(harp('first', 0), []);
   assert.equal(harp('second', 0)[0].note, 67);
   assert.deepEqual(up(instrument, 'first'), [
-    { type: 'noteOff', voice: 'first', part: 'harp', note: 60 },
+    { type: 'noteOff', window: 'upper', voice: 'first', note: 60 },
   ]);
   assert.deepEqual(harp('second', 1).map(({ type, note }) => [type, note]), [
     ['noteOff', 67], ['noteOn', 71],
@@ -100,7 +100,7 @@ test('held harp voices keep original notes while new touches use the new harmony
 });
 
 test('hold preserves the chord until disabled and silence clears all active voices', () => {
-  const instrument = new Instrument();
+  const instrument = new Instrument('upper');
   instrument.dispatch({ type: 'hold', enabled: true });
   down(instrument, 'C', 1);
   assert.deepEqual(up(instrument, 'C'), []);
@@ -114,28 +114,28 @@ test('hold preserves the chord until disabled and silence clears all active voic
     ...instrument.dispatch({ type: 'string', id: 'finger', string: 0 }),
   ];
   assert.deepEqual(instrument.dispatch({ type: 'silence' }),
-    started.map(event => ({ ...event, type: 'noteOff' })));
+    started.map(({ window, voice, note }) => ({ type: 'noteOff', window, voice, note })));
   assert.deepEqual(up(instrument, 'finger'), []);
   assert.equal(down(instrument, 'F', 0).length, 4);
 });
 
 test('switching hold off while a chord button is stuck clears the chord but leaves the harp', () => {
-  const instrument = new Instrument();
+  const instrument = new Instrument('upper');
   instrument.dispatch({ type: 'hold', enabled: true });
   down(instrument, 'stale', 1);
   instrument.dispatch({ type: 'string', id: 'finger', string: 0 });
-  assert.deepEqual(instrument.dispatch({ type: 'hold', enabled: false }).map(event => [event.part, event.note]), [
-    ['chord', 48], ['chord', 52], ['chord', 55], ['chord', 60],
+  assert.deepEqual(instrument.dispatch({ type: 'hold', enabled: false }).map(event => event.note), [
+    48, 52, 55, 60,
   ]);
   assert.deepEqual(up(instrument, 'stale'), []);
   assert.equal(down(instrument, 'next', 2).length, 4);
   assert.equal(instrument.harmony.label, 'G');
-  assert.deepEqual(up(instrument, 'finger'), [{ type: 'noteOff', voice: 'finger', part: 'harp', note: 60 }]);
+  assert.deepEqual(up(instrument, 'finger'), [{ type: 'noteOff', window: 'upper', voice: 'finger', note: 60 }]);
   assert.equal(up(instrument, 'next').length, 4);
 });
 
 test('panic resets hold and remains safe across rapid switching', () => {
-  const instrument = new Instrument();
+  const instrument = new Instrument('upper');
   const hold = (enabled: boolean) => instrument.dispatch({ type: 'hold', enabled });
   assert.deepEqual(hold(true), []);
   assert.deepEqual(hold(false), []);
@@ -147,4 +147,53 @@ test('panic resets hold and remains safe across rapid switching', () => {
   assert.deepEqual(instrument.dispatch({ type: 'silence' }), []);
   assert.equal(down(instrument, 'C', 1).length, 4);
   assert.equal(up(instrument, 'C').length, 4);
+});
+
+test('two matrices share the most recent harmony and keep independent held voices', () => {
+  const shared = new SharedHarmony();
+  const upper = new Instrument('upper', shared);
+  const lower = new Instrument('lower', shared);
+  upper.dispatch({ type: 'hold', enabled: true });
+  assert.equal(down(upper, 'same-input', 1).length, 4);
+  assert.deepEqual(up(upper, 'same-input'), []);
+  assert.equal(down(lower, 'same-input', 2).length, 4);
+  assert.equal(upper.harmony.label, 'G');
+  assert.equal(lower.harmony.label, 'G');
+  assert.deepEqual(upper.dispatch({ type: 'silence' }).map(event => [event.window, event.note]), [
+    ['upper', 48], ['upper', 52], ['upper', 55], ['upper', 60],
+  ]);
+  assert.equal(upper.hold, false);
+  assert.deepEqual(up(lower, 'same-input').map(event => [event.window, event.note]), [
+    ['lower', 55], ['lower', 59], ['lower', 62], ['lower', 67],
+  ]);
+  assert.equal(upper.harmony.label, 'G');
+});
+
+test('harp settings and harmony affect new attacks and preserve the original release pitch', () => {
+  const shared = new SharedHarmony();
+  const upper = new Instrument('upper', shared);
+  const lower = new Instrument('lower', shared);
+  const attack = (id: string, string: number) => lower.dispatch({ type: 'string', id, string });
+  assert.equal(attack('held', 0)[0].note, 60);
+  lower.harpSettings.octave = -1;
+  lower.harpSettings.velocity = 45;
+  lower.harpSettings.octaves = 1;
+  lower.harpSettings.order = 1;
+  down(upper, 'G', 2);
+  assert.deepEqual(attack('new', 0), [
+    { type: 'noteOn', window: 'lower', voice: 'new', note: 62, timbre: 'harp', velocity: 45 },
+  ]);
+  assert.deepEqual(attack('outside', 3), []);
+  assert.deepEqual(up(lower, 'held'), [{ type: 'noteOff', window: 'lower', voice: 'held', note: 60 }]);
+});
+
+test('chord knobs apply octave, inversion, spread, and velocity to the window attack', () => {
+  const instrument = new Instrument('lower');
+  Object.assign(instrument.chordSettings, { octave: 1, inversion: 1, spread: 1, velocity: 127 });
+  const events = down(instrument, 'C7', 1, 4);
+  assert.deepEqual(events.map(event => event.note), [64, 67, 70, 84]);
+  assert.ok(events.every(event => event.type === 'noteOn' && event.window === 'lower'
+    && event.timbre === 'chord' && event.velocity === 127));
+  instrument.chordSettings.octave = -1;
+  assert.deepEqual(up(instrument, 'C7').map(event => event.note), [64, 67, 70, 84]);
 });

@@ -1,13 +1,17 @@
 import { LiveTransport } from './live-transport.ts';
-import type { Part } from './instrument.ts';
 import { MidiOutput, type MidiRoute } from './midi.ts';
 import { setupMidiRouting } from './midi-routing.ts';
+import type { TransportSource } from './transport.ts';
 
 export function isLivePage(): boolean {
   return document.querySelector('meta[name="minichord-live"][content="local"]') !== null;
 }
 
-export function setupLiveNetwork(token: string, silence: () => void): MidiOutput {
+export function setupLiveNetwork(
+  token: string,
+  silence: (keepArpsArmed?: boolean) => void,
+  transportChanged: () => void,
+): { midi: MidiOutput; transport: TransportSource } {
   const button = document.querySelector<HTMLButtonElement>('#midi-enable')!;
   const status = document.querySelector('#midi-status')!;
   const monitor = document.querySelector<HTMLElement>('#clock-monitor')!;
@@ -18,6 +22,7 @@ export function setupLiveNetwork(token: string, silence: () => void): MidiOutput
   let socket: WebSocket | undefined;
   let clock = new LiveTransport();
   let active = false;
+  let released = false;
   let shared = false;
   let lastMessage = 0;
   let lastPing = 0;
@@ -26,7 +31,7 @@ export function setupLiveNetwork(token: string, silence: () => void): MidiOutput
   function applyRoutes(): void {
     const connection = socket;
     if (!active || !connection) return;
-    const route = (part: Part): MidiRoute => ({
+    const route = (part: 'chord' | 'harp'): MidiRoute => ({
       id: 'live:' + part,
       channel: 1,
       send(bytes) {
@@ -37,16 +42,17 @@ export function setupLiveNetwork(token: string, silence: () => void): MidiOutput
         connection.send(JSON.stringify({ type: 'note', part, note: bytes[1], velocity: bytes[2] }));
       },
     });
-    const chord = route('chord');
-    midi.setRoutes({ chord, harp: shared ? chord : route('harp') });
+    const upper = route('chord');
+    midi.setRoutes({ upper, lower: shared ? upper : route('harp') });
     status.textContent = shared
       ? 'Wi-Fi MIDI подключён. Обе партии идут на дорожку Chords / Server.'
-      : 'Wi-Fi MIDI подключён. Аккорды и арфа идут на отдельные дорожки Live.';
+      : 'Wi-Fi MIDI подключён. Верхнее окно идёт в Chords / Server, нижнее — в Harp / Receiver.';
   }
 
   function tick(): void {
     const now = performance.now();
     const sample = clock.sample(now);
+    if (sample?.state === 'lost') transportChanged();
     phase.value = sample?.state === 'playing' ? sample.phase : 0;
     stats.textContent = sample?.rtt === undefined ? '' : 'Отклик Wi-Fi ' + sample.rtt.toFixed(0) + ' мс';
     if (!sample) state.textContent = 'Ожидание транспорта Live';
@@ -69,6 +75,7 @@ export function setupLiveNetwork(token: string, silence: () => void): MidiOutput
     monitor.hidden = false;
     status.textContent = 'Подключение к Ableton Live…';
     clock = new LiveTransport();
+    released = false;
     tick();
     const connection = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/live?key=' + token);
     socket = connection;
@@ -92,9 +99,12 @@ export function setupLiveNetwork(token: string, silence: () => void): MidiOutput
           break;
         case 'transport':
           clock.update(message, now);
+          released = false;
+          transportChanged();
           break;
         case 'release':
-          silence();
+          released = true;
+          silence(true);
           break;
       }
     });
@@ -125,5 +135,13 @@ export function setupLiveNetwork(token: string, silence: () => void): MidiOutput
   window.addEventListener('pagehide', () => socket?.close());
   window.addEventListener('pageshow', event => { if (event.persisted) connect(); });
   connect();
-  return midi;
+  return {
+    midi,
+    transport: {
+      read(now) {
+        const snapshot = clock.read(now);
+        return released && snapshot.state === 'playing' ? { ...snapshot, state: 'stopped' } : snapshot;
+      },
+    },
+  };
 }

@@ -1,0 +1,336 @@
+import {
+  ROOTS, ROWS, STRING_COUNT, Instrument, nameOfPitch,
+  type ModuleKind, type PlayingInput, type PlayingWindow, type SharedHarmony,
+} from './instrument.ts';
+import { renderKnobs } from './module-knobs.ts';
+import type { Arpeggiator } from './arpeggiator.ts';
+
+type Dispatch = (input: PlayingInput, audioDelay?: number) => void;
+type Action = (id: string) => PlayingInput;
+type ModuleView = {
+  releaseInputs: () => void;
+  refresh: () => void;
+};
+
+const pointerEnd = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
+
+export function mountPlayingWindow(
+  host: HTMLElement,
+  slot: PlayingWindow,
+  initial: ModuleKind,
+  shared: SharedHarmony,
+  play: (events: ReturnType<Instrument['dispatch']>, audioDelay?: number) => void,
+  onHarmonyChange: () => void,
+  arp: Arpeggiator,
+  syncArps: () => void,
+): ModuleView & { silence: (keepArpArmed?: boolean) => void } {
+  const template = document.querySelector<HTMLTemplateElement>('#module-window-template')!;
+  host.append(template.content.cloneNode(true));
+  const select = host.querySelector<HTMLSelectElement>('.module-picker')!;
+  const content = host.querySelector<HTMLElement>('.module-content')!;
+  const knobs = host.querySelector<HTMLElement>('.module-knobs')!;
+  const instrument = new Instrument(slot, shared);
+  select.setAttribute('aria-label', 'Модуль — ' + host.getAttribute('aria-label'));
+  let current = initial;
+  let view = mount(initial);
+
+  function dispatch(input: PlayingInput, delay?: number): void {
+    const previousHarmony = instrument.harmony;
+    play(instrument.dispatch(input), delay);
+    if (instrument.harmony !== previousHarmony) onHarmonyChange();
+  }
+
+  function mount(kind: ModuleKind): ModuleView {
+    select.value = kind;
+    host.dataset.module = kind;
+    if (kind === 'chord') return mountChords(content, knobs, instrument, dispatch);
+    if (kind === 'harp') return mountHarp(content, knobs, instrument, dispatch);
+    return mountArpeggiator(content, knobs, instrument, arp, syncArps);
+  }
+
+  function silence(keepArpArmed = false): void {
+    if (keepArpArmed) arp.stop();
+    else arp.setArmed(false);
+    dispatch({ type: 'silence' });
+    view.releaseInputs();
+    view.refresh();
+  }
+
+  select.addEventListener('change', () => {
+    const next = select.value as ModuleKind;
+    if (next === current) return;
+    silence();
+    current = next;
+    view = mount(current);
+    syncArps();
+  });
+
+  return { silence, releaseInputs: () => view.releaseInputs(), refresh: () => view.refresh() };
+}
+
+function mountArpeggiator(
+  host: HTMLElement, knobs: HTMLElement, instrument: Instrument, arp: Arpeggiator, sync: () => void,
+): ModuleView {
+  const template = document.querySelector<HTMLTemplateElement>('#arp-module-template')!;
+  host.replaceChildren(template.content.cloneNode(true));
+  const button = host.querySelector<HTMLButtonElement>('.arp-toggle')!;
+  const harmony = host.querySelector<HTMLOutputElement>('.harmony')!;
+
+  function refresh(): void {
+    if (harmony.value !== instrument.harmony.label) harmony.value = instrument.harmony.label;
+    button.setAttribute('aria-pressed', String(arp.armed));
+  }
+  button.addEventListener('click', () => {
+    arp.setArmed(!arp.armed);
+    sync();
+    refresh();
+  });
+  const cancelKnobs = renderKnobs(knobs, arp.settings, [
+    { key: 'direction', label: 'Направление', min: 0, max: 2, labels: ['↑', '↓', '↑↓'] },
+    { key: 'octaves', label: 'Октавы', min: 1, max: 3 },
+    { key: 'division', label: 'Деление', min: 0, max: 3, labels: ['1/4', '1/8', '1/16', '1/8 триоль'] },
+    { key: 'gate', label: 'Gate, %', min: 10, max: 90 },
+  ], sync);
+  refresh();
+  return { refresh, releaseInputs: cancelKnobs };
+}
+
+function playingButtons(dispatch: Dispatch, paint: () => void) {
+  const active = new Map<string, HTMLButtonElement>();
+  const timers = new Map<string, number>();
+  let nextVirtualId = 0;
+
+  function press(button: HTMLButtonElement, id: string, action: Action): void {
+    if (active.has(id) || button.getAttribute('aria-disabled') === 'true') return;
+    active.set(id, button);
+    dispatch(action(id));
+    paint();
+  }
+
+  function release(id: string): void {
+    if (!active.delete(id)) return;
+    window.clearTimeout(timers.get(id));
+    timers.delete(id);
+    dispatch({ type: 'up', id });
+    paint();
+  }
+
+  function bind(button: HTMLButtonElement, action: Action, withPointer = true): void {
+    if (withPointer) {
+      button.addEventListener('pointerdown', event => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        button.setPointerCapture(event.pointerId);
+        press(button, 'p:' + event.pointerId, action);
+      });
+      for (const type of pointerEnd) {
+        button.addEventListener(type, event => release('p:' + event.pointerId));
+      }
+    }
+
+    button.addEventListener('keydown', event => {
+      if (event.key !== ' ' && event.key !== 'Enter') return;
+      event.preventDefault();
+      if (!event.repeat) press(button, 'k:' + event.code, action);
+    });
+    button.addEventListener('keyup', event => release('k:' + event.code));
+    button.addEventListener('blur', () => {
+      for (const [id, owner] of active) {
+        if (owner === button && id.startsWith('k:')) release(id);
+      }
+    });
+    button.addEventListener('click', event => {
+      if (event.detail !== 0) return;
+      const id = 'virtual:' + nextVirtualId++;
+      press(button, id, action);
+      if (active.has(id)) timers.set(id, window.setTimeout(() => release(id), 180));
+    });
+  }
+
+  function releaseInputs(): void {
+    for (const [id, button] of active) {
+      release(id);
+      if (id.startsWith('p:')) {
+        const pointer = Number(id.slice(2));
+        if (button.hasPointerCapture(pointer)) button.releasePointerCapture(pointer);
+      }
+    }
+  }
+
+  return { bind, pressed: () => new Set(active.values()), releaseInputs };
+}
+
+function mountChords(
+  host: HTMLElement, knobs: HTMLElement, instrument: Instrument, dispatch: Dispatch,
+): ModuleView {
+  const template = document.querySelector<HTMLTemplateElement>('#chord-module-template')!;
+  host.replaceChildren(template.content.cloneNode(true));
+  const matrix = host.querySelector<HTMLElement>('.matrix')!;
+  const harmony = host.querySelector<HTMLOutputElement>('.harmony')!;
+  const hold = host.querySelector<HTMLButtonElement>('.hold')!;
+  const sharp = host.querySelector<HTMLButtonElement>('.sharp')!;
+  const keys: { button: HTMLButtonElement; column: number; row: number }[] = [];
+  const controls = playingButtons(dispatch, paint);
+
+  function paint(): void {
+    const pressed = controls.pressed();
+    for (const { button } of keys) button.classList.toggle('active', pressed.has(button));
+    sharp.setAttribute('aria-pressed', String(pressed.has(sharp)));
+    hold.setAttribute('aria-pressed', String(instrument.hold));
+  }
+
+  function refresh(): void {
+    const current = instrument.harmony;
+    if (harmony.value !== current.label) harmony.value = current.label;
+    for (const { button, column, row } of keys) {
+      const selected = (current.column === column && Boolean(current.mask & row)) || current.slash === column;
+      button.classList.toggle('selected', selected);
+    }
+    paint();
+  }
+
+  for (const { label, mask } of ROWS) {
+    ROOTS.forEach((root, column) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'key';
+      button.dataset.row = String(mask);
+      button.textContent = root.name + (label === 'Maj' ? '' : label === 'Min' ? 'm' : '7');
+      matrix.append(button);
+      keys.push({ button, row: mask, column });
+      controls.bind(button, id => ({ type: 'down', id, control: { kind: 'chord', row: mask, column } }));
+    });
+  }
+  controls.bind(sharp, id => ({ type: 'down', id, control: { kind: 'sharp' } }));
+  hold.addEventListener('click', () => {
+    if (instrument.hold) controls.releaseInputs();
+    dispatch({ type: 'hold', enabled: !instrument.hold });
+    paint();
+  });
+  const cancelKnobs = renderKnobs(knobs, instrument.chordSettings, [
+    { key: 'octave', label: 'Октава', min: -2, max: 2 },
+    { key: 'velocity', label: 'Velocity', min: 1, max: 127 },
+    { key: 'inversion', label: 'Обращение', min: 0, max: 3, labels: ['Осн.', '1', '2', '3'] },
+    { key: 'spread', label: 'Раскладка', min: 0, max: 1, labels: ['Обычная', 'Широкая'] },
+  ], refresh);
+  refresh();
+  return {
+    refresh,
+    releaseInputs() {
+      controls.releaseInputs();
+      cancelKnobs();
+    },
+  };
+}
+
+function mountHarp(
+  host: HTMLElement, knobs: HTMLElement, instrument: Instrument, dispatch: Dispatch,
+): ModuleView {
+  const harp = document.createElement('div');
+  harp.className = 'harp';
+  harp.setAttribute('role', 'group');
+  harp.setAttribute('aria-label', 'Струны арфы');
+  host.replaceChildren(harp);
+  const strings: HTMLButtonElement[] = [];
+  const active = new Map<number, number>();
+  const controls = playingButtons(dispatch, paint);
+
+  function paint(): void {
+    const pressed = controls.pressed();
+    const activeStrings = new Set<number>();
+    for (const [pointer, string] of active) {
+      if (instrument.hasStringVoice('p:' + pointer)) activeStrings.add(string);
+    }
+    strings.forEach((button, index) => {
+      const sounding = pressed.has(button) || activeStrings.has(index);
+      button.classList.toggle('active', sounding);
+    });
+  }
+
+  function refresh(): void {
+    strings.forEach((button, index) => {
+      const note = instrument.harpNote(index);
+      const label = 'Струна ' + (index + 1);
+      const unavailable = note === undefined;
+      // Changing the tab order leaves an already focused string able to receive keyup.
+      button.tabIndex = unavailable ? -1 : 0;
+      button.setAttribute('aria-disabled', String(unavailable));
+      button.setAttribute('aria-label', unavailable ? label + ' вне диапазона' : label + ', ' + nameOfPitch(note));
+    });
+    paint();
+  }
+
+  function stringIndex(event: PointerEvent): number {
+    const rect = harp.getBoundingClientRect();
+    if (event.clientY < rect.top || event.clientY >= rect.bottom || !rect.width) return -2;
+    const index = Math.floor((event.clientX - rect.left) * STRING_COUNT / rect.width);
+    return Math.max(-1, Math.min(STRING_COUNT, index));
+  }
+
+  function move(event: PointerEvent): void {
+    const previous = active.get(event.pointerId);
+    if (previous === undefined) return;
+    const next = stringIndex(event);
+    if (previous === next) return;
+    const id = 'p:' + event.pointerId;
+    if (next === -2) {
+      dispatch({ type: 'up', id });
+    } else if (previous < 0 || previous >= STRING_COUNT) {
+      dispatch({ type: 'string', id, string: next });
+    } else {
+      const step = Math.sign(next - previous);
+      for (let index = previous + step; index !== next + step; index += step) {
+        const delay = (Math.abs(index - previous) - 1) * 0.003;
+        dispatch({ type: 'string', id, string: index }, delay);
+      }
+    }
+    active.set(event.pointerId, next);
+    paint();
+  }
+
+  function release(pointer: number): void {
+    if (!active.delete(pointer)) return;
+    dispatch({ type: 'up', id: 'p:' + pointer });
+    paint();
+  }
+
+  harp.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    harp.setPointerCapture(event.pointerId);
+    active.set(event.pointerId, -2);
+    move(event);
+  });
+  harp.addEventListener('pointermove', move);
+  harp.addEventListener('touchmove', event => {
+    if (event.cancelable) event.preventDefault();
+  }, { passive: false });
+  for (const type of pointerEnd) harp.addEventListener(type, event => release(event.pointerId));
+
+  for (let index = 0; index < STRING_COUNT; index++) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'string';
+    harp.append(button);
+    strings.push(button);
+    controls.bind(button, id => ({ type: 'string', id, string: index }), false);
+  }
+  const cancelKnobs = renderKnobs(knobs, instrument.harpSettings, [
+    { key: 'octave', label: 'Октава', min: -2, max: 0 },
+    { key: 'velocity', label: 'Velocity', min: 1, max: 127 },
+    { key: 'octaves', label: 'Октавы', min: 1, max: 4 },
+    { key: 'order', label: 'Порядок', min: 0, max: 1, labels: ['Прямой', 'Обратный'] },
+  ], refresh);
+  refresh();
+
+  function releaseInputs(): void {
+    controls.releaseInputs();
+    cancelKnobs();
+    for (const pointer of active.keys()) {
+      release(pointer);
+      if (harp.hasPointerCapture(pointer)) harp.releasePointerCapture(pointer);
+    }
+  }
+
+  return { refresh, releaseInputs };
+}

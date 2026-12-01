@@ -1,8 +1,11 @@
+import type { TransportSnapshot, TransportSource } from './transport.ts';
+
 type Transport = { position: number; tempo: number; playing: boolean; at: number };
 
-export class LiveTransport {
+export class LiveTransport implements TransportSource {
   private latest?: Transport & { receivedAt: number };
   private timing?: { rtt: number; offset: number; receivedAt: number };
+  private revision = 0;
 
   pong(sentAt: number, at: number, now: number): void {
     const rtt = now - sentAt;
@@ -15,7 +18,26 @@ export class LiveTransport {
   update(sample: Transport, now: number): void {
     if (!Number.isFinite(sample.position) || !Number.isFinite(sample.at) ||
         !Number.isFinite(sample.tempo) || sample.tempo <= 0 || typeof sample.playing !== 'boolean') return;
+    const previous = this.latest;
+    if (previous && sample.at < previous.at) return;
+    if (sample.playing && previous?.playing) {
+      const expected = previous.position + (sample.at - previous.at) * previous.tempo / 60_000;
+      // Max polls every 100 ms. Allow for one delayed poll and modest tempo changes.
+      const tolerance = Math.max(0.125, 150 * previous.tempo / 60_000);
+      if (sample.position < previous.position - 0.02 || Math.abs(sample.position - expected) > tolerance) {
+        this.revision++;
+      }
+    } else if (sample.playing) {
+      this.revision++;
+    }
     this.latest = { ...sample, receivedAt: now };
+  }
+
+  read(now: number): TransportSnapshot {
+    const sample = this.sample(now);
+    if (!sample) return { state: 'waiting' };
+    if (sample.state === 'lost') return { state: 'lost' };
+    return { state: sample.state, bpm: sample.tempo, beat: sample.position, revision: this.revision };
   }
 
   sample(now: number) {

@@ -1,8 +1,9 @@
 import { MidiClock } from './clock.ts';
-import { PARTS, MidiOutput, type MidiRoute } from './midi.ts';
-import type { Part } from './instrument.ts';
+import { MidiOutput, type MidiRoute } from './midi.ts';
+import { PLAYING_WINDOWS, type PlayingWindow } from './instrument.ts';
 import { isLivePage, setupLiveNetwork } from './live-network.ts';
 import { setupMidiRouting } from './midi-routing.ts';
+import { InternalTransport, type TransportSource } from './transport.ts';
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const selected = <P extends MIDIPort>(ports: ReadonlyMap<string, P> | undefined, id: string) => {
@@ -10,19 +11,23 @@ const selected = <P extends MIDIPort>(ports: ReadonlyMap<string, P> | undefined,
   return port?.state === 'connected' ? port : undefined;
 };
 
-export function setupMidiPanel(silence: () => void): MidiOutput {
+export function setupMidiPanel(
+  silence: (keepArpsArmed?: boolean) => void,
+  transportChanged: (now?: number) => void,
+): { midi: MidiOutput; transport: TransportSource } {
   const button = get<HTMLButtonElement>('midi-enable');
   const status = get('midi-status');
   if (isLivePage()) {
     const liveToken = /^#live=([a-f0-9]{32})$/.exec(location.hash)?.[1];
-    if (liveToken) return setupLiveNetwork(liveToken, silence);
+    if (liveToken) return setupLiveNetwork(liveToken, silence, transportChanged);
     button.hidden = true;
     status.textContent = 'Для подключения откройте полный адрес из Minichord Wi-Fi в Ableton Live, включая часть #live=…';
-    return new MidiOutput();
+    return { midi: new MidiOutput(), transport: { read: () => ({ state: 'waiting' }) } };
   }
+  const transport = setupInternalTransport(transportChanged);
   get('live-help').hidden = false;
   const routes = get('midi-routes');
-  const harpRoute = get('midi-harp-route');
+  const lowerRoute = get('midi-lower-route');
   const primaryLabel = get('midi-primary-label');
   const clockInput = get('clock-input');
   const clockPort = get<HTMLSelectElement>('clock-port');
@@ -30,8 +35,8 @@ export function setupMidiPanel(silence: () => void): MidiOutput {
   const clockState = get('clock-state');
   const clockPhase = get<HTMLProgressElement>('clock-phase');
   const clockStats = get('clock-stats');
-  const ports = { chord: get<HTMLSelectElement>('chord-port'), harp: get<HTMLSelectElement>('harp-port') };
-  const channels = { chord: get<HTMLSelectElement>('chord-channel'), harp: get<HTMLSelectElement>('harp-channel') };
+  const ports = { upper: get<HTMLSelectElement>('upper-port'), lower: get<HTMLSelectElement>('lower-port') };
+  const channels = { upper: get<HTMLSelectElement>('upper-channel'), lower: get<HTMLSelectElement>('lower-channel') };
   let access: MIDIAccess | undefined;
   let source: MIDIInput | undefined;
   let shared = false;
@@ -39,8 +44,8 @@ export function setupMidiPanel(silence: () => void): MidiOutput {
   let monitorTimer: number | undefined;
 
   const midi = new MidiOutput(id => {
-    for (const part of PARTS) {
-      if (ports[part].value === id) ports[part].value = '';
+    for (const slot of PLAYING_WINDOWS) {
+      if (ports[slot].value === id) ports[slot].value = '';
     }
     status.textContent = 'Связь с MIDI-выходом прервана.';
   });
@@ -79,16 +84,16 @@ export function setupMidiPanel(silence: () => void): MidiOutput {
     }
   }
 
-  function routeFor(part: Part): MidiRoute | undefined {
-    const port = selected(access?.outputs, ports[part].value);
-    if (port) return { id: port.id, channel: Number(channels[part].value), send: bytes => port.send(bytes) };
+  function routeFor(slot: PlayingWindow): MidiRoute | undefined {
+    const port = selected(access?.outputs, ports[slot].value);
+    if (port) return { id: port.id, channel: Number(channels[slot].value), send: bytes => port.send(bytes) };
   }
 
   function applyRoutes(): void {
-    const chord = routeFor('chord');
-    harpRoute.hidden = shared;
-    primaryLabel.textContent = shared ? 'Аккорды и арфа' : 'Аккорды';
-    midi.setRoutes({ chord, harp: shared ? chord : routeFor('harp') });
+    const upper = routeFor('upper');
+    lowerRoute.hidden = shared;
+    primaryLabel.textContent = shared ? 'Оба окна' : 'Верхнее окно';
+    midi.setRoutes({ upper, lower: shared ? upper : routeFor('lower') });
   }
 
   function populate<P extends MIDIPort>(dropdown: HTMLSelectElement, values: readonly P[], initial?: string): void {
@@ -101,8 +106,8 @@ export function setupMidiPanel(silence: () => void): MidiOutput {
   function updatePorts(initial = false): void {
     const outputs = Array.from(access?.outputs.values() ?? []).filter(port => port.state === 'connected');
     const inputs = Array.from(access?.inputs.values() ?? []).filter(port => port.state === 'connected');
-    for (const part of PARTS) {
-      populate(ports[part], outputs, initial && outputs.length === 1 ? outputs[0].id : undefined);
+    for (const slot of PLAYING_WINDOWS) {
+      populate(ports[slot], outputs, initial && outputs.length === 1 ? outputs[0].id : undefined);
     }
     populate(clockPort, inputs);
     selectInput(clockPort.value);
@@ -110,11 +115,11 @@ export function setupMidiPanel(silence: () => void): MidiOutput {
     applyRoutes();
   }
 
-  for (const part of PARTS) {
-    for (let channel = 1; channel <= 16; channel++) channels[part].add(new Option(String(channel), String(channel)));
-    channels[part].value = part === 'chord' ? '1' : '2';
-    channels[part].addEventListener('change', applyRoutes);
-    ports[part].addEventListener('change', applyRoutes);
+  for (const slot of PLAYING_WINDOWS) {
+    for (let channel = 1; channel <= 16; channel++) channels[slot].add(new Option(String(channel), String(channel)));
+    channels[slot].value = slot === 'upper' ? '1' : '2';
+    channels[slot].addEventListener('change', applyRoutes);
+    ports[slot].addEventListener('change', applyRoutes);
   }
   clockPort.addEventListener('change', () => selectInput(clockPort.value));
 
@@ -140,5 +145,27 @@ export function setupMidiPanel(silence: () => void): MidiOutput {
       button.disabled = false;
     }
   });
-  return midi;
+  return { midi, transport };
+}
+
+function setupInternalTransport(transportChanged: (now?: number) => void): InternalTransport {
+  const transport = new InternalTransport();
+  const bpm = get<HTMLInputElement>('transport-bpm');
+  const toggle = get<HTMLButtonElement>('transport-toggle');
+  get('internal-transport').hidden = false;
+  bpm.addEventListener('change', () => {
+    const now = performance.now();
+    if (bpm.checkValidity()) transport.setTempo(bpm.valueAsNumber, now);
+    else bpm.value = String(transport.read(now).bpm);
+    transportChanged(now);
+  });
+  toggle.addEventListener('click', () => {
+    const now = performance.now();
+    const start = transport.read(now).state === 'stopped';
+    if (start) transport.start(now);
+    else transport.stop(now);
+    toggle.textContent = start ? 'Stop' : 'Start';
+    transportChanged(now);
+  });
+  return transport;
 }
