@@ -26,9 +26,13 @@ export function mountInstrument(suspendOnBlur: boolean): {
   };
   const arps = { upper: new Arpeggiator('upper', arpOutput), lower: new Arpeggiator('lower', arpOutput) };
   for (const slot of PLAYING_WINDOWS) arps[slot].setHarmony(harmony.current.chord, harmony.roots);
-  const upper = mountPlayingWindow(element('upper-window'), 'upper', 'chord', harmony, play, refreshHarmony, arps.upper, runArps);
-  const lower = mountPlayingWindow(element('lower-window'), 'lower', 'harp', harmony, play, refreshHarmony, arps.lower, runArps);
-  const windows = { upper, lower };
+  const windows = {
+    upper: mountPlayingWindow(element('upper-window'), 'upper', 'chord', harmony, play, refreshHarmony,
+      arps.upper, runArps, () => synth.silenceWindow('upper')),
+    lower: mountPlayingWindow(element('lower-window'), 'lower', 'harp', harmony, play, refreshHarmony,
+      arps.lower, runArps, () => synth.silenceWindow('lower')),
+  };
+  const { upper, lower } = windows;
   let arpTimer: number | undefined;
 
   function runArps(now = performance.now()): void {
@@ -161,13 +165,15 @@ export function mountInstrument(suspendOnBlur: boolean): {
   let enablingAudio = false;
   synth.onStateChange = state => {
     if (state !== 'running') silence();
-    audioButton.disabled = enablingAudio || state === 'running';
+    if (enablingAudio) return;
+    audioButton.disabled = state === 'running';
     audioButton.textContent = state === 'running' ? 'Звук включён' : 'Восстановить звук';
   };
   audioButton.addEventListener('click', async () => {
     if (enablingAudio) return;
     enablingAudio = true;
     audioButton.disabled = true;
+    audioButton.textContent = 'Запуск звука…';
     try {
       await synth.enable();
       audioButton.disabled = true;

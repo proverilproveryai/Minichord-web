@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { BlockParameterQueue, FAUST_VOICES, type VoiceParameters } from '../src/faust-audio.ts';
+import { FaustVoiceBank } from '../src/faust-voices.ts';
+import type { NoteEvent } from '../src/instrument.ts';
+
+const attack = (voice: string, note = 60): Extract<NoteEvent, { type: 'noteOn' }> =>
+  ({ type: 'noteOn', window: 'upper', voice, note, velocity: 90, timbre: 'harp' });
+const release = (voice: string): NoteEvent => ({ type: 'noteOff', window: 'upper', voice, note: 60 });
+
+function fixture(blockDuration = 0) {
+  const writes: Array<{ voice: number; values: VoiceParameters; at: number }> = [];
+  const cuts: Array<[number, number]> = [];
+  const bank = new FaustVoiceBank({
+    blockDuration,
+    write: (voice, values, at) => writes.push({ voice, values, at }),
+    cancel: (voice, at) => cuts.push([voice, at]),
+  });
+  return { bank, writes, cuts };
+}
+
+test('the fallback applies due writes in order and removes cancelled voice writes', () => {
+  const queue = new BlockParameterQueue();
+  const values: number[] = [];
+  for (const [voice, at, level] of [[0, 3, 5], [1, 2, 2], [0, 2, 3], [0, 2, 4], [1, 1, 1]]) {
+    queue.add({ voice, at, values: { level } });
+  }
+  queue.flush(1, event => values.push(event.values.level!));
+  queue.cancel(1);
+  queue.flush(2, event => values.push(event.values.level!));
+  assert.deepEqual(values, [1, 3, 4]);
+  queue.flush(3, event => values.push(event.values.level!));
+  assert.deepEqual(values, [1, 3, 4, 5]);
+});
+
+test('arp gates last at least one audio block and cancel at the current audio time', () => {
+  const block = 512 / 48000;
+  const { bank, writes, cuts } = fixture(block);
+  const cancel = bank.schedule(attack('arp'), 1, 1.03, 1.035);
+  assert.equal(writes[0].at, 1.03);
+  assert.equal(writes[0].values.fast, 1);
+  assert.deepEqual(writes[1], { voice: 0, values: { gate: 0 }, at: 1.03 + block });
+  cancel(1.015);
+  assert.deepEqual(cuts, [[0, 1.015]]);
+  assert.ok(writes[0].values.frequency! > 261 && writes[0].values.frequency! < 262);
+});
+
+test('a full bank steals the oldest releasing voice and ignores cancellation from its old owner', () => {
+  const { bank, writes, cuts } = fixture();
+  for (let index = 0; index < FAUST_VOICES - 1; index++) bank.play([attack(String(index))], index * .001, 0);
+  const cancel = bank.schedule(attack('arp'), .016, .016, .05);
+  bank.play([attack('new')], .055, 0);
+  assert.deepEqual(cuts, [[15, .055]]);
+  const latest = writes.at(-1)!;
+  assert.equal(latest.voice, 15);
+  cancel(.056);
+  assert.deepEqual(cuts, [[15, .055]]);
+});
+
+test('a full held bank steals the oldest active voice and silence clears the other slots', () => {
+  const { bank, writes, cuts } = fixture();
+  for (let index = 0; index < FAUST_VOICES; index++) bank.play([attack(String(index))], index * .001, 0);
+  bank.play([attack('new'), release('0')], .04, 0);
+  assert.deepEqual(cuts, [[0, .04]]);
+  assert.equal(writes.at(-1)?.values.gate, 1);
+  bank.silence(.05);
+  assert.equal(cuts.filter(([, time]) => time === .05).length, FAUST_VOICES);
+});

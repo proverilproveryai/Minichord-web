@@ -13,6 +13,9 @@ const mime = {
   '.html': 'text/html',
   '.css': 'text/css',
   '.js': 'application/javascript',
+  '.json': 'application/json',
+  '.wasm': 'application/wasm',
+  '.txt': 'text/plain',
   '.webmanifest': 'application/manifest+json',
   '.png': 'image/png',
 };
@@ -25,7 +28,7 @@ async function collect(directory) {
     else if (mime[extname(path)]) {
       const extension = extname(path);
       const key = '/' + relative(root, path).split(sep).join('/');
-      assets[key] = extension === '.png'
+      assets[key] = extension === '.png' || extension === '.wasm'
         ? { type: mime[extension], body: await readFile(path, 'base64'), encoding: 'base64' }
         : { type: mime[extension] + '; charset=utf-8', body: await readFile(path, 'utf8') };
     }

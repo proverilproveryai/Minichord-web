@@ -24,6 +24,7 @@ export function mountPlayingWindow(
   onHarmonyChange: () => void,
   arp: Arpeggiator,
   syncArps: () => void,
+  silenceAudio: () => void,
 ): ModuleView & { silence: (keepArpArmed?: boolean) => void } {
   const template = document.querySelector<HTMLTemplateElement>('#module-window-template')!;
   host.append(template.content.cloneNode(true));
@@ -59,6 +60,7 @@ export function mountPlayingWindow(
   function select(next: ModuleKind): void {
     if (next === current) return;
     silence();
+    silenceAudio();
     current = next;
     view = mount(current);
     syncArps();
@@ -289,10 +291,12 @@ function mountHarp(
       const note = instrument.harpNote(index);
       const label = 'Струна ' + (index + 1);
       const unavailable = note === undefined;
+      const pitch = unavailable ? '' : nameOfPitch(note) + (Math.floor(note / 12) - 1);
+      if (button.textContent !== pitch) button.textContent = pitch;
       // Changing the tab order leaves an already focused string able to receive keyup.
       button.tabIndex = unavailable ? -1 : 0;
       button.setAttribute('aria-disabled', String(unavailable));
-      button.setAttribute('aria-label', unavailable ? label + ' вне диапазона' : label + ', ' + nameOfPitch(note));
+      button.setAttribute('aria-label', unavailable ? label + ' вне диапазона' : label + ', ' + pitch);
     });
     paint();
   }

@@ -136,6 +136,7 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
   font-size: clamp(.8rem, 3.4vw, 1rem);
 }
 .module-choice::after { content: "▾"; color: var(--muted); }
+#module-menu-layer { display: contents; }
 .module-options {
   position: fixed;
   z-index: 3;
@@ -217,7 +218,7 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: clamp(.08rem, .4vw, .22rem);
   height: 100%;
-  max-height: 14rem;
+  max-height: 11rem;
 }
 .string {
   position: relative;
@@ -227,11 +228,18 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
   border: 0;
   border-radius: .32rem;
   background: #3f3048;
+  display: grid;
+  align-content: end;
+  justify-items: center;
+  padding-block-end: .35rem;
+  font-size: clamp(.52rem, 1.8cqw, .92rem);
+  font-weight: 650;
+  line-height: 1;
 }
 .string::after {
   content: "";
   position: absolute;
-  inset: .45rem calc(50% - 1px);
+  inset: .45rem calc(50% - 1px) 1.35rem;
   background: #e2ab82;
   border-radius: 1rem;
   pointer-events: none;
