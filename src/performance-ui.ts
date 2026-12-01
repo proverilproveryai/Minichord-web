@@ -79,11 +79,43 @@ function mountArpeggiator(
   host.replaceChildren(template.content.cloneNode(true));
   const button = host.querySelector<HTMLButtonElement>('.arp-toggle')!;
   const harmony = host.querySelector<HTMLOutputElement>('.harmony')!;
+  const pads = host.querySelector<HTMLElement>('.arp-pads')!;
+  const auto = pads.querySelector<HTMLButtonElement>('button')!;
+  const pitchPads = new Map<number, HTMLButtonElement>();
 
   function refresh(): void {
     if (harmony.value !== instrument.harmony.label) harmony.value = instrument.harmony.label;
     button.setAttribute('aria-pressed', String(arp.armed));
+    auto.setAttribute('aria-pressed', String(arp.startPitch === undefined));
+    for (const [pitch, pad] of pitchPads) {
+      if (arp.availableStarts.includes(pitch)) continue;
+      if (document.activeElement === pad) auto.focus({ preventScroll: true });
+      pad.remove();
+      pitchPads.delete(pitch);
+    }
+    arp.availableStarts.forEach((pitch, index) => {
+      let pad = pitchPads.get(pitch);
+      if (!pad) {
+        pad = document.createElement('button');
+        pad.type = 'button';
+        pad.className = 'arp-pad';
+        pad.textContent = nameOfPitch(pitch);
+        pad.addEventListener('click', () => selectStart(pitch));
+        pitchPads.set(pitch, pad);
+      }
+      pad.setAttribute('aria-pressed', String(arp.startPitch === pitch));
+      const next = pads.children[index + 1] ?? null;
+      if (pad !== next) pads.insertBefore(pad, next);
+    });
   }
+
+  function selectStart(pitch?: number): void {
+    arp.selectStart(pitch);
+    sync();
+    refresh();
+  }
+
+  auto.addEventListener('click', () => selectStart());
   button.addEventListener('click', () => {
     arp.setArmed(!arp.armed);
     sync();

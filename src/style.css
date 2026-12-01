@@ -159,6 +159,18 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
 .arp-toggle { padding-inline: .75rem; }
 .arp-clock-hint { display: none; flex-basis: 100%; color: var(--muted); }
 [data-clock="internal"][data-transport="stopped"] .arp-toggle[aria-pressed="true"] + .arp-clock-hint { display: block; }
+.arp-pads {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: clamp(.15rem, 1vw, .45rem);
+  margin-block-start: .45rem;
+}
+.arp-pad {
+  padding-inline: .1rem;
+  font-size: clamp(.74rem, 2vw, 1rem);
+  touch-action: manipulation;
+}
 .chords { display: grid; grid-template-rows: auto minmax(0, 1fr); block-size: 100%; gap: .45rem; min-width: 0; }
 .display {
   min-width: 0;
@@ -193,7 +205,8 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
 .key[data-row="2"] { background: #5a405f; }
 .key[data-row="4"] { background: #493e65; }
 .key.selected { border-color: var(--accent); }
-.key.active, .sharp[aria-pressed="true"], .hold[aria-pressed="true"], .arp-toggle[aria-pressed="true"], .segments [aria-pressed="true"] {
+.key.active, .sharp[aria-pressed="true"], .hold[aria-pressed="true"], .arp-toggle[aria-pressed="true"],
+.arp-pad[aria-pressed="true"], .segments [aria-pressed="true"] {
   color: #231b25;
   background: var(--accent);
   border-color: var(--accent);
@@ -350,17 +363,19 @@ input[type="range"] { accent-color: var(--accent); width: 100%; min-height: 1.55
   .module-knobs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @container playing-module (max-height: 240px) {
-  [data-module="chord"] .module-main {
+  :is([data-module="chord"], [data-module="arp"]) .module-main {
     grid-template-columns: minmax(0, min(43%, 12rem)) minmax(0, 1fr);
   }
   [data-module="chord"] :is(.module-content, .chords) { display: contents; }
   [data-module="chord"] .matrix { grid-column: 1 / -1; }
+  [data-module="arp"] .module-content { display: contents; }
+  .arp-pads { grid-column: 1 / -1; align-self: start; margin-block-start: 0; }
   .display { gap: .2rem; }
   .harmony { font-size: clamp(.8rem, 2.5cqw, 1.35rem); }
   .sharp { min-inline-size: clamp(2rem, 6cqw, 2.75rem); }
 }
 @container playing-module (max-height: 160px) {
-  :is(.module-choice, .display button, .arp-toggle) {
+  :is(.module-choice, .display button, .arp-toggle, .arp-pad) {
     min-block-size: clamp(1.65rem, 28cqh, 2.75rem);
     padding-block: .125rem;
   }

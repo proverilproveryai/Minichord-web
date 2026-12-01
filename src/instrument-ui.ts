@@ -25,6 +25,7 @@ export function mountInstrument(suspendOnBlur: boolean): {
     playMidi: (event: NoteEvent) => midi.play([event]),
   };
   const arps = { upper: new Arpeggiator('upper', arpOutput), lower: new Arpeggiator('lower', arpOutput) };
+  for (const slot of PLAYING_WINDOWS) arps[slot].setHarmony(harmony.current.chord, harmony.roots);
   const upper = mountPlayingWindow(element('upper-window'), 'upper', 'chord', harmony, play, refreshHarmony, arps.upper, runArps);
   const lower = mountPlayingWindow(element('lower-window'), 'lower', 'harp', harmony, play, refreshHarmony, arps.lower, runArps);
   const windows = { upper, lower };
@@ -38,7 +39,7 @@ export function mountInstrument(suspendOnBlur: boolean): {
     for (const slot of PLAYING_WINDOWS) {
       const arp = arps[slot];
       const wasArmed = arp.armed;
-      nextDue = Math.min(nextDue, arp.update(snapshot, now, harmony.current.chord) ?? Infinity);
+      nextDue = Math.min(nextDue, arp.update(snapshot, now) ?? Infinity);
       if (arp.armed !== wasArmed) windows[slot].refresh();
     }
     if (snapshot.state === 'playing' && (arps.upper.armed || arps.lower.armed)) {
@@ -53,8 +54,10 @@ export function mountInstrument(suspendOnBlur: boolean): {
   }
 
   function refreshHarmony(): void {
-    upper.refresh();
-    lower.refresh();
+    for (const slot of PLAYING_WINDOWS) {
+      arps[slot].setHarmony(harmony.current.chord, harmony.roots);
+      windows[slot].refresh();
+    }
     runArps();
   }
 

@@ -13,12 +13,19 @@ type ArpOutput = {
   playMidi: (event: NoteEvent) => void;
 };
 
-export function arpPitches(chord: readonly number[], octaves: number, direction: number): number[] {
+export function arpStartPitches(chord: readonly number[], scale: readonly number[]): number[] {
+  const classes = new Set([...chord].sort((a, b) => a - b).map(note => note % 12));
+  return [...classes].filter(pitch => scale.includes(pitch));
+}
+
+export function arpPitches(chord: readonly number[], octaves: number, direction: number, start?: number): number[] {
   const pitched = Array.from({ length: octaves }, (_, octave) => chord.map(note => note + octave * 12)).flat();
   const notes = [...new Set(pitched)].sort((a, b) => a - b);
-  if (direction === 1) return notes.reverse();
-  if (direction === 2) return notes.concat(notes.slice(1, -1).reverse());
-  return notes;
+  const pattern = direction === 1 ? notes.reverse()
+    : direction === 2 ? notes.concat(notes.slice(1, -1).reverse()) : notes;
+  if (start === undefined) return pattern;
+  const index = pattern.findIndex(note => note % 12 === start);
+  return index > 0 ? pattern.slice(index).concat(pattern.slice(0, index)) : pattern;
 }
 
 export class Arpeggiator {
@@ -31,6 +38,10 @@ export class Arpeggiator {
   private firstStep?: number;
   private lastStep?: number;
   private serial = 0;
+  private chord: readonly number[] = [];
+  private pitches: readonly number[] = [];
+  private selectedPitch?: number;
+  private restartRequested = false;
   private pending?: Step;
   private active?: Step;
 
@@ -40,6 +51,23 @@ export class Arpeggiator {
   }
 
   get armed(): boolean { return this.enabled; }
+  get startPitch(): number | undefined { return this.selectedPitch; }
+  get availableStarts(): readonly number[] { return this.pitches; }
+
+  setHarmony(chord: readonly number[], scale: readonly number[]): void {
+    const changed = chord.length !== this.chord.length || chord.some((note, index) => note !== this.chord[index]);
+    this.chord = chord;
+    this.pitches = arpStartPitches(chord, scale);
+    if (this.selectedPitch === undefined) return;
+    if (!this.pitches.includes(this.selectedPitch)) this.selectStart(undefined);
+    else if (changed) this.restartRequested = true;
+  }
+
+  selectStart(pitch: number | undefined): void {
+    if (pitch !== undefined && !this.pitches.includes(pitch)) return;
+    this.selectedPitch = pitch;
+    this.restartRequested = true;
+  }
 
   setArmed(enabled: boolean): void {
     this.enabled = enabled;
@@ -54,11 +82,12 @@ export class Arpeggiator {
       this.active = undefined;
     }
     this.firstStep = this.lastStep = this.revision = this.division = undefined;
+    this.restartRequested = false;
   }
 
-  update(transport: TransportSnapshot, now: number, chord: readonly number[]): number | undefined {
+  update(transport: TransportSnapshot, now: number): number | undefined {
     if (transport.state === 'lost') this.setArmed(false);
-    if (!this.armed || transport.state !== 'playing') {
+    if (!this.armed || transport.state !== 'playing' || this.chord.length === 0) {
       this.stop();
       return;
     }
@@ -71,13 +100,18 @@ export class Arpeggiator {
     }
 
     this.sendDue(now);
+    if (this.restartRequested) {
+      this.cancelPending();
+      this.firstStep = undefined;
+      this.restartRequested = false;
+    }
     const stepAtOrAfterBeat = Math.ceil(transport.beat / division - GRID_EPSILON);
     const index = Math.max(stepAtOrAfterBeat, (this.lastStep ?? -Infinity) + 1);
     const msPerBeat = 60_000 / transport.bpm;
     const at = now + Math.max(0, (index * division - transport.beat) * msPerBeat);
     if (at - now <= LOOKAHEAD_MS) {
       const firstStep = this.firstStep ?? index;
-      const pitches = arpPitches(chord, this.settings.octaves, this.settings.direction);
+      const pitches = arpPitches(this.chord, this.settings.octaves, this.settings.direction, this.selectedPitch);
       const note = pitches[(index - firstStep) % pitches.length];
       const duration = division * msPerBeat * this.settings.gate / 100;
       this.prepare(index, note, at, duration);
