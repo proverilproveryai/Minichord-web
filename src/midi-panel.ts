@@ -1,6 +1,7 @@
 import { MidiClock, type ClockPacket } from './clock.ts';
 import { PARTS, MidiOutput, type MidiRoute } from './midi.ts';
 import type { Part } from './instrument.ts';
+import { setupLiveNetwork } from './live-network.ts';
 
 type NativeMessage = { kind: 'connect' | 'advertise' } | { kind: 'send'; bytes: number[]; session: number };
 type NativeStatus = {
@@ -29,6 +30,8 @@ const selected = <P extends MIDIPort>(ports: ReadonlyMap<string, P> | undefined,
 };
 
 export function setupMidiPanel(silence: () => void): MidiOutput {
+  const liveToken = /^#live=([a-f0-9]{32})$/.exec(location.hash)?.[1];
+  if (liveToken) return setupLiveNetwork(liveToken, silence);
   const button = get<HTMLButtonElement>('midi-enable');
   const status = get('midi-status');
   const routes = get('midi-routes');

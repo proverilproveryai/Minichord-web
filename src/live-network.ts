@@ -1,0 +1,105 @@
+import { LiveTransport } from './live-transport.ts';
+import { MidiOutput, PARTS } from './midi.ts';
+
+export function setupLiveNetwork(token: string, silence: () => void): MidiOutput {
+  const button = document.querySelector<HTMLButtonElement>('#midi-enable')!;
+  const status = document.querySelector('#midi-status')!;
+  const monitor = document.querySelector<HTMLElement>('#clock-monitor')!;
+  const state = document.querySelector('#clock-state')!;
+  const phase = document.querySelector<HTMLProgressElement>('#clock-phase')!;
+  const stats = document.querySelector('#clock-stats')!;
+  const midi = new MidiOutput(() => socket?.close());
+  let socket: WebSocket | undefined;
+  let clock = new LiveTransport();
+  let active = false;
+  let lastMessage = 0;
+  let lastPing = 0;
+  let timer: number | undefined;
+
+  function tick(): void {
+    const now = performance.now();
+    const sample = clock.sample(now);
+    phase.value = sample?.state === 'playing' ? sample.phase : 0;
+    stats.textContent = sample?.rtt === undefined ? '' : 'Отклик Wi-Fi ' + sample.rtt.toFixed(0) + ' мс';
+    if (!sample) state.textContent = 'Ожидание транспорта Live';
+    else if (sample.state === 'lost') state.textContent = 'Сигнал транспорта Live потерян';
+    else {
+      state.textContent = (sample.state === 'playing' ? 'Live играет' : 'Live остановлен')
+        + ' · ' + sample.tempo.toFixed(1) + ' BPM · Доля ' + (Math.floor(sample.position) + 1);
+    }
+    if (!active) return;
+    if (now - lastMessage > 4500) socket?.close();
+    else if (now - lastPing >= 1000 && socket?.readyState === WebSocket.OPEN) {
+      lastPing = now;
+      socket.send(JSON.stringify({ type: 'ping', sentAt: now }));
+    }
+  }
+
+  function connect(): void {
+    if (socket) return;
+    button.disabled = true;
+    monitor.hidden = false;
+    status.textContent = 'Подключение к Ableton Live…';
+    clock = new LiveTransport();
+    tick();
+    const connection = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/live?key=' + token);
+    socket = connection;
+    const handshake = window.setTimeout(() => { if (!active) connection.close(); }, 4000);
+
+    connection.addEventListener('message', event => {
+      const now = performance.now();
+      let message;
+      try { message = JSON.parse(event.data); } catch { return; }
+      lastMessage = now;
+      switch (message?.type) {
+        case 'hello':
+          active = true;
+          lastPing = -Infinity;
+          status.textContent = 'Wi-Fi MIDI подключён. Аккорды и арфа идут на отдельные дорожки Live.';
+          for (const part of PARTS) midi.setRoute(part, {
+            id: 'live:' + part,
+            channel: 1,
+            send(bytes) {
+              if (connection.readyState !== WebSocket.OPEN || connection.bufferedAmount > 8192) {
+                connection.close();
+                throw new Error('Live connection unavailable');
+              }
+              connection.send(JSON.stringify({ type: 'note', part, note: bytes[1], velocity: bytes[2] }));
+            },
+          });
+          timer = window.setInterval(tick, 50);
+          tick();
+          break;
+        case 'pong':
+          clock.pong(message.sentAt, message.at, now);
+          break;
+        case 'transport':
+          clock.update(message, now);
+          break;
+        case 'release':
+          silence();
+          break;
+      }
+    });
+    connection.addEventListener('close', () => {
+      window.clearTimeout(handshake);
+      window.clearInterval(timer);
+      socket = undefined;
+      active = false;
+      for (const part of PARTS) midi.setRoute(part);
+      silence();
+      clock = new LiveTransport();
+      tick();
+      button.disabled = false;
+      button.textContent = 'Переподключиться к Live';
+      status.textContent = 'Связь с Live прервана. Проверьте приёмник и адрес на устройстве.';
+    });
+  }
+
+  button.textContent = 'Подключиться к Live';
+  button.addEventListener('click', connect);
+  window.addEventListener('pagehide', () => socket?.close());
+  window.addEventListener('pageshow', event => { if (event.persisted) connect(); });
+  connect();
+  return midi;
+}

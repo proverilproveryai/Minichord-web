@@ -1,0 +1,114 @@
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import { networkInterfaces } from 'node:os';
+import { performance } from 'node:perf_hooks';
+import { WebSocket, WebSocketServer } from 'ws';
+
+export async function startReceiver({ assets, emit, host = '0.0.0.0', port = 8765, heartbeat = 1000 }) {
+  const token = randomBytes(16).toString('hex');
+  const held = { chord: new Set(), harp: new Set() };
+  const clients = new WebSocketServer({ noServer: true, maxPayload: 512 });
+  let active;
+  let snapshot;
+
+  function release() {
+    for (const [part, notes] of Object.entries(held)) {
+      for (const note of notes) emit('note', part, note, 0);
+      notes.clear();
+    }
+  }
+
+  const server = createServer((request, response) => {
+    const path = request.url.split('?')[0];
+    const asset = Object.hasOwn(assets, path) && assets[path];
+    if (!asset || !['GET', 'HEAD'].includes(request.method)) {
+      response.writeHead(404).end();
+      return;
+    }
+    response.writeHead(200, {
+      'Content-Type': asset.type,
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+    }).end(request.method === 'HEAD' ? undefined : asset.body);
+  });
+
+  server.on('upgrade', (request, socket, head) => {
+    if (request.url !== '/live?key=' + token || request.headers.origin !== 'http://' + request.headers.host || active) {
+      socket.end('HTTP/1.1 ' + (active ? '409 Conflict' : '403 Forbidden') + '\r\nConnection: close\r\n\r\n');
+      return;
+    }
+    clients.handleUpgrade(request, socket, head, client => {
+      active = client;
+      let alive = true;
+      const timer = setInterval(() => {
+        if (!alive) {
+          client.terminate();
+          return;
+        }
+        alive = false;
+        client.ping();
+      }, heartbeat);
+      client.on('pong', () => { alive = true; });
+      client.on('error', () => client.terminate());
+      client.on('close', () => {
+        clearInterval(timer);
+        release();
+        active = undefined;
+        emit('status', 'Waiting for browser');
+      });
+      client.on('message', (raw, binary) => {
+        if (binary) return;
+        let message;
+        try { message = JSON.parse(raw.toString()); } catch { return; }
+        if (message?.type === 'ping' && Number.isFinite(message.sentAt)) {
+          send({ type: 'pong', sentAt: message.sentAt, at: performance.now() });
+          return;
+        }
+        if (message?.type !== 'note' || (message.part !== 'chord' && message.part !== 'harp')) return;
+        const { part, note, velocity } = message;
+        if (![note, velocity].every(value => Number.isInteger(value) && value >= 0 && value <= 127)) return;
+        const notes = held[part];
+        if (velocity === 0 ? !notes.delete(note) : notes.has(note)) return;
+        if (velocity > 0) notes.add(note);
+        emit('note', part, note, velocity);
+      });
+      send({ type: 'hello' });
+      if (snapshot) send(snapshot);
+      emit('status', 'Browser connected');
+    });
+  });
+
+  function send(message) {
+    if (active?.readyState === WebSocket.OPEN) active.send(JSON.stringify(message));
+  }
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, resolve);
+  });
+  const addresses = host === '0.0.0.0'
+    ? Object.values(networkInterfaces()).flat().filter(address => address.family === 'IPv4' && !address.internal)
+      .map(address => address.address)
+    : [host];
+  const urls = [...new Set(addresses)].map(address => 'http://' + address + ':' + server.address().port + '/#live=' + token);
+
+  return {
+    urls,
+    transport(position, tempo, playing) {
+      if (!Number.isFinite(position) || !Number.isFinite(tempo) || tempo <= 0 ||
+          (playing !== 0 && playing !== 1)) return;
+      if (snapshot?.playing && !playing) {
+        release();
+        send({ type: 'release' });
+      }
+      snapshot = { type: 'transport', position, tempo, playing: playing === 1, at: performance.now() };
+      send(snapshot);
+    },
+    close() {
+      release();
+      active?.terminate();
+      clients.close();
+      return new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    },
+  };
+}

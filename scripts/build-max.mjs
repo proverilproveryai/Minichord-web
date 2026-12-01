@@ -1,0 +1,69 @@
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { dirname, extname, join, relative, sep } from 'node:path';
+import { createRequire } from 'node:module';
+import { build } from 'esbuild';
+import { deviceName, devicePatch, scriptName } from '../max/device.mjs';
+import { packMidiEffect } from './pack-amxd.mjs';
+
+const root = fileURLToPath(new URL('../dist/', import.meta.url));
+const out = fileURLToPath(new URL('../dist-max/', import.meta.url));
+const assets = {};
+const mime = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript' };
+const require = createRequire(import.meta.url);
+
+async function collect(directory) {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) await collect(path);
+    else if (mime[extname(path)]) {
+      const key = '/' + relative(root, path).split(sep).join('/');
+      assets[key] = { type: mime[extname(path)] + '; charset=utf-8', body: await readFile(path, 'utf8') };
+    }
+  }
+}
+
+await collect(root);
+if (!assets['/index.html']) throw new Error('Missing built index.html');
+assets['/'] = assets['/index.html'];
+
+const bundle = await build({
+  stdin: {
+    contents: await readFile(new URL('../max/entry.mjs', import.meta.url), 'utf8'),
+    resolveDir: fileURLToPath(new URL('../max/', import.meta.url)),
+    sourcefile: 'entry.mjs',
+  },
+  bundle: true,
+  format: 'cjs',
+  platform: 'node',
+  target: 'node18',
+  external: ['max-api'],
+  banner: { js: '/*\n' + await readFile(new URL('../node_modules/ws/LICENSE', import.meta.url), 'utf8') + '\n*/' },
+  write: false,
+  plugins: [{
+    name: 'minichord-web-assets',
+    setup(context) {
+      context.onResolve({ filter: /^minichord:web$/ }, args => ({ path: args.path, namespace: 'web' }));
+      context.onLoad({ filter: /.*/, namespace: 'web' }, () => ({
+        contents: JSON.stringify(assets), loader: 'json',
+      }));
+      // Resolve local files through Node, including under restricted parent directories on Windows.
+      context.onResolve({ filter: /^\./ }, args => ({
+        path: require.resolve(join(args.resolveDir, args.path)), namespace: 'local',
+      }));
+      context.onResolve({ filter: /^ws$/ }, () => ({ path: require.resolve('ws'), namespace: 'local' }));
+      context.onResolve({ filter: /^(bufferutil|utf-8-validate)$/ }, args => ({ path: args.path, external: true }));
+      context.onLoad({ filter: /.*/, namespace: 'local' }, async ({ path }) => ({
+        contents: await readFile(path, 'utf8'), resolveDir: dirname(path),
+      }));
+    },
+  }],
+});
+
+const patch = Buffer.from(JSON.stringify(devicePatch(), null, 2));
+const script = bundle.outputFiles[0].contents;
+await mkdir(out, { recursive: true });
+await writeFile(join(out, deviceName), packMidiEffect(deviceName, patch, scriptName, script));
+await writeFile(join(out, 'Minichord Wi-Fi.maxpat'), patch);
+await writeFile(join(out, scriptName), script);
+console.log('Created dist-max/' + deviceName);
