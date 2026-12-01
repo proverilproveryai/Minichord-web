@@ -1,8 +1,9 @@
 const dev = 'minichord-web-harp';
 export const scriptName = 'minichord-wifi-node.js';
+export const controlName = 'minichord-wifi-control.js';
 export const deviceName = 'Minichord Wi-Fi.amxd';
 
-export function devicePatch() {
+export function devicePatch(receiverCode) {
   const boxes = [];
   const lines = [];
   const ids = new Map();
@@ -38,17 +39,30 @@ export function devicePatch() {
       parameter_unitstyle: 9,
     } },
   });
-  ui('start', 'message', 'start', [272, 34, 45, 22]);
-  ui('stop', 'message', 'stop', [323, 34, 45, 22]);
-  ui('status', 'comment', 'Choose track role', [8, 58, 492, 21]);
+  ui('start', 'live.text', 'Start', [272, 34, 45, 22], { mode: 0, parameter_enable: 0 });
+  ui('stop', 'live.text', 'Stop', [323, 34, 45, 22], { mode: 0, parameter_enable: 0 });
+  ui('status', 'comment', 'Press Start to open a Wi-Fi session', [8, 58, 492, 21]);
   ui('url', 'textedit', '', [8, 82, 495, 63], { keymode: 1, wordwrap: 1 });
   ui('hint', 'comment', 'Open a listed address on the iPad. Set the other track to Harp / Receiver.', [8, 147, 495, 19]);
-  obj('node', 'node.script ' + scriptName + ' @autostart 1 @restart 0');
-  obj('route-node', 'route note url status server heartbeat');
+  box('node', 'node.codebox', undefined, {
+    code: receiverCode,
+    numinlets: 1,
+    numoutlets: 2,
+    outlettype: ['', ''],
+    saved_object_attributes: { autostart: 0, restart: 0, watch: 0 },
+  });
+  obj('controller', 'js ' + controlName);
+  obj('route-node', 'route note url server heartbeat');
+  obj('lifecycle', 'prepend lifecycle');
+  obj('diagnostics', 'print Minichord_WiFi');
+  box('start-command', 'message', 'start');
+  box('stop-command', 'message', 'stop');
+  obj('set-role', 'prepend role');
+  obj('server-state', 'prepend server');
   obj('parts', 'route chord harp');
   obj('forward', 'send ' + dev);
   obj('follower', 'receive ' + dev);
-  obj('select-notes', 'selector 2 1');
+  obj('select-notes', 'switch 2 1');
   obj('control', 'route flush');
   obj('pair', 'unpack 0 0');
   obj('flush', 'flush');
@@ -57,20 +71,15 @@ export function devicePatch() {
   obj('midi-out', 'midiout');
   obj('role-trigger', 't i b');
   obj('role-source', '+ 1');
-  obj('role-server', '== 0');
-  obj('role-stop', 'sel 1');
-  obj('server-controls', 'gate 1 1');
-  box('stop-server', 'message', 'stop harp');
   obj('set-url', 'prepend set');
-  obj('set-status', 'prepend set');
   obj('watchdog', 'delay 1800');
   obj('reset-watchdog', 't b b');
-  obj('stopped', 'sel 0');
   box('stop-poll', 'message', '0');
   box('cancel-watchdog', 'message', 'stop');
-  obj('lost', 't b b b b');
+  box('lost', 'message', 'lost');
+  obj('cleanup', 't i b b b');
+  obj('flush-session', 'sel 1');
   box('flush-follower', 'message', 'flush');
-  box('lost-status', 'message', 'set Receiver stopped or unavailable');
   box('empty-url', 'message', 'set');
   obj('device', 'live.thisdevice');
   obj('song-path', 'live.path live_set');
@@ -81,19 +90,23 @@ export function devicePatch() {
   obj('transport', 'pack 0. 120. 0');
   obj('send-transport', 'prepend transport');
 
-  wire('start', 'server-controls', { inlet: 1 });
-  wire('stop', 'server-controls', { inlet: 1 });
-  wire('server-controls', 'node');
-  wire('stop-server', 'node');
+  wire('start', 'start-command');
+  wire('stop', 'stop-command');
+  wire('start-command', 'controller');
+  wire('stop-command', 'controller');
+  wire('controller', 'node');
+  wire('controller', 'status', { outlet: 1 });
+  wire('controller', 'cleanup', { outlet: 2 });
   wire('role', 'role-trigger');
   wire('role-trigger', 'flush', { outlet: 1 });
   wire('role-trigger', 'role-source', { order: 0 });
-  wire('role-trigger', 'role-server', { order: 1 });
-  wire('role-trigger', 'role-stop', { order: 2 });
+  wire('role-trigger', 'set-role', { order: 1 });
   wire('role-source', 'select-notes');
-  wire('role-server', 'server-controls');
-  wire('role-stop', 'stop-server');
+  wire('set-role', 'controller');
   wire('node', 'route-node');
+  wire('node', 'lifecycle', { outlet: 1, order: 0 });
+  wire('node', 'diagnostics', { outlet: 1, order: 1 });
+  wire('lifecycle', 'controller');
   wire('route-node', 'parts');
   wire('parts', 'select-notes', { inlet: 1 });
   wire('parts', 'forward', { outlet: 1 });
@@ -108,24 +121,24 @@ export function devicePatch() {
   wire('midi-in', 'midi-out');
   wire('route-node', 'set-url', { outlet: 1 });
   wire('set-url', 'url');
-  wire('route-node', 'set-status', { outlet: 2 });
-  wire('set-status', 'status');
-  wire('route-node', 'poll', { outlet: 3 });
-  wire('route-node', 'stopped', { outlet: 3 });
-  wire('stopped', 'cancel-watchdog');
-  wire('route-node', 'reset-watchdog', { outlet: 4 });
+  wire('route-node', 'server-state', { outlet: 2, order: 0 });
+  wire('route-node', 'poll', { outlet: 2, order: 1 });
+  wire('server-state', 'controller');
+  wire('route-node', 'reset-watchdog', { outlet: 3 });
+  wire('route-node', 'controller', { outlet: 4 });
   wire('reset-watchdog', 'cancel-watchdog', { outlet: 1 });
   wire('cancel-watchdog', 'watchdog');
   wire('reset-watchdog', 'watchdog');
   wire('watchdog', 'lost');
-  wire('watchdog', 'stop-poll');
+  wire('lost', 'controller');
+  wire('cleanup', 'stop-poll', { outlet: 3 });
+  wire('cleanup', 'cancel-watchdog', { outlet: 2 });
+  wire('cleanup', 'empty-url', { outlet: 1 });
+  wire('cleanup', 'flush-session');
   wire('stop-poll', 'poll');
-  wire('lost', 'flush', { outlet: 3 });
-  wire('lost', 'flush-follower', { outlet: 2 });
+  wire('flush-session', 'flush');
+  wire('flush-session', 'flush-follower');
   wire('flush-follower', 'forward');
-  wire('lost', 'lost-status', { outlet: 1 });
-  wire('lost-status', 'status');
-  wire('lost', 'empty-url');
   wire('empty-url', 'url');
   wire('device', 'song-path');
   wire('song-path', 'song', { inlet: 1 });
@@ -146,7 +159,7 @@ export function devicePatch() {
     boxes,
     lines,
     parameters: { [ids.get('role')]: ['Track role', 'Role', 0] },
-    dependency_cache: [{ name: scriptName, type: 'TEXT', implicit: 1 }],
+    dependency_cache: [{ name: controlName, type: 'TEXT', implicit: 1 }],
     autosave: 0,
   } };
 }

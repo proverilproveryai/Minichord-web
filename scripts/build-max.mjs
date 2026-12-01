@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, extname, join, relative, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { build } from 'esbuild';
-import { deviceName, devicePatch, scriptName } from '../max/device.mjs';
+import { controlName, deviceName, devicePatch, scriptName } from '../max/device.mjs';
 import { packMidiEffect } from './pack-amxd.mjs';
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
@@ -25,6 +25,7 @@ async function collect(directory) {
 
 await collect(root);
 if (!assets['/index.html']) throw new Error('Missing built index.html');
+assets['/index.html'].body = assets['/index.html'].body.replace('<head>', '<head>\n  <meta name="minichord-live" content="local">');
 assets['/'] = assets['/index.html'];
 
 const bundle = await build({
@@ -60,10 +61,14 @@ const bundle = await build({
   }],
 });
 
-const patch = Buffer.from(JSON.stringify(devicePatch(), null, 2));
 const script = bundle.outputFiles[0].contents;
+const patch = Buffer.from(JSON.stringify(devicePatch(new TextDecoder().decode(script)), null, 2));
+const scripts = [
+  [controlName, await readFile(new URL('../max/' + controlName, import.meta.url))],
+];
 await mkdir(out, { recursive: true });
-await writeFile(join(out, deviceName), packMidiEffect(deviceName, patch, scriptName, script));
+await writeFile(join(out, deviceName), packMidiEffect(deviceName, patch, scripts));
 await writeFile(join(out, 'Minichord Wi-Fi.maxpat'), patch);
 await writeFile(join(out, scriptName), script);
+for (const [name, script] of scripts) await writeFile(join(out, name), script);
 console.log('Created dist-max/' + deviceName);

@@ -1,6 +1,6 @@
 // Container layout reference: https://github.com/adriank1410/attractor-m4l#build--modify
-// Build a frozen Max MIDI Effect from our JSON patch and its Node script.
-export function packMidiEffect(name, patch, scriptName, script) {
+// Build a frozen Max MIDI Effect from a JSON patch and its JavaScript files.
+export function packMidiEffect(name, patch, scripts) {
   function int(value, endianness = 'BE') {
     const out = Buffer.alloc(4);
     out['writeUInt32' + endianness](value);
@@ -26,16 +26,19 @@ export function packMidiEffect(name, patch, scriptName, script) {
     ]);
   }
 
-  const footer = chunk('dlst', [
-    directoryEntry('JSON', name, patch, 16, 0x11),
-    directoryEntry('TEXT', scriptName, script, 16 + patch.length, 0),
-  ]);
+  let offset = 16 + patch.length;
+  const entries = [directoryEntry('JSON', name, patch, 16, 0x11)];
+  for (const [filename, script] of scripts) {
+    entries.push(directoryEntry('TEXT', filename, script, offset, 0));
+    offset += script.length;
+  }
+  const footer = chunk('dlst', entries);
 
   return Buffer.concat([
     chunk('ampf', [Buffer.from('mmmm')], 'LE'),
     chunk('meta', [int(7, 'LE')], 'LE'),
     chunk('ptch', [
-      Buffer.from('mx@c'), int(16), int(0), int(16 + patch.length + script.length), patch, script, footer,
+      Buffer.from('mx@c'), int(16), int(0), int(offset), patch, ...scripts.map(([, script]) => script), footer,
     ], 'LE'),
   ]);
 }

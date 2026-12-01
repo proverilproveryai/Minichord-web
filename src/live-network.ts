@@ -1,6 +1,10 @@
 import { LiveTransport } from './live-transport.ts';
 import { MidiOutput, PARTS } from './midi.ts';
 
+export function isLivePage(): boolean {
+  return document.querySelector('meta[name="minichord-live"][content="local"]') !== null;
+}
+
 export function setupLiveNetwork(token: string, silence: () => void): MidiOutput {
   const button = document.querySelector<HTMLButtonElement>('#midi-enable')!;
   const status = document.querySelector('#midi-status')!;
@@ -82,6 +86,7 @@ export function setupLiveNetwork(token: string, silence: () => void): MidiOutput
       }
     });
     connection.addEventListener('close', () => {
+      const wasConnected = active;
       window.clearTimeout(handshake);
       window.clearInterval(timer);
       socket = undefined;
@@ -92,7 +97,9 @@ export function setupLiveNetwork(token: string, silence: () => void): MidiOutput
       tick();
       button.disabled = false;
       button.textContent = 'Переподключиться к Live';
-      status.textContent = 'Связь с Live прервана. Проверьте приёмник и адрес на устройстве.';
+      status.textContent = wasConnected
+        ? 'Связь с Live прервана. Проверьте Wi-Fi и нажмите «Переподключиться к Live». После перезапуска приёмника откройте новый адрес.'
+        : 'Live не принял подключение. Откройте свежий полный адрес из устройства и закройте другие вкладки Minichord, подключённые к Live.';
     });
   }
 

@@ -1,6 +1,9 @@
 import './style.css';
 import { mountInstrument } from './instrument-ui.ts';
 import { hasNativeMidi } from './midi-panel.ts';
+import { isLivePage } from './live-network.ts';
+
+if (isLivePage()) window.addEventListener('hashchange', () => location.reload());
 
 const entry = document.querySelector<HTMLElement>('#entry')!;
 const enter = document.querySelector<HTMLButtonElement>('#enter-fullscreen')!;
