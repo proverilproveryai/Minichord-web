@@ -3,7 +3,7 @@ import type { FaustMonoAudioWorkletNode, FaustMonoScriptProcessorNode } from '@g
 export const FAUST_VOICES = 16;
 export const FAUST_BLOCK_SIZE = 512;
 
-const parameters = ['frequency', 'level', 'harp', 'fast', 'stamp', 'gate'] as const;
+const parameters = ['frequency', 'level', 'harp', 'fast', 'stamp', 'gate', 'cut'] as const;
 type Parameter = (typeof parameters)[number];
 export type VoiceParameters = Partial<Record<Parameter, number>>;
 const path = (parameter: Parameter, voice: number) => '/minichord/' + parameter + voice;
@@ -51,10 +51,9 @@ function scriptControls(node: FaustMonoScriptProcessorNode, sampleRate: number):
   return {
     blockDuration: FAUST_BLOCK_SIZE / sampleRate,
     write: (voice, values, at) => events.add({ voice, values, at }),
-    cancel(voice) {
+    cancel(voice, at) {
       events.cancel(voice);
-      node.setParamValue(path('gate', voice), 0);
-      node.setParamValue(path('level', voice), 0);
+      events.add({ voice, at, values: { gate: 0, cut: 1 } });
     },
   };
 }
@@ -78,14 +77,12 @@ function workletControls(node: FaustMonoAudioWorkletNode): FaustVoiceControls {
       const controls = voices[voice];
       for (const parameter of parameters) controls[parameter].cancelScheduledValues(at);
       controls.gate.setValueAtTime(0, at);
-      controls.level.setValueAtTime(0, at);
+      controls.cut.setValueAtTime(1, at);
     },
   };
 }
 
-export async function connectFaust(
-  context: AudioContext, outputs: readonly GainNode[],
-): Promise<FaustVoiceControls[]> {
+async function loadFaust(prefix: 'dsp' | 'effects') {
   const base = new URL('faust/', document.baseURI);
   const abort = new AbortController();
   async function load(name: string): Promise<Response> {
@@ -97,11 +94,18 @@ export async function connectFaust(
   const timeout = window.setTimeout(() => abort.abort(), 8000);
   const [{ FaustMonoDspGenerator }, json, module] = await Promise.all([
     import(/* @vite-ignore */ runtime) as Promise<typeof import('@grame/faustwasm')>,
-    load('dsp-meta.json').then(response => response.text()),
-    load('dsp-module.wasm').then(async response => WebAssembly.compile(await response.arrayBuffer())),
+    load(prefix + '-meta.json').then(response => response.text()),
+    load(prefix + '-module.wasm').then(async response => WebAssembly.compile(await response.arrayBuffer())),
   ]).finally(() => window.clearTimeout(timeout));
   const generator = new FaustMonoDspGenerator();
   const factory = { module, json, soundfiles: {} };
+  return { generator, factory };
+}
+
+export async function connectFaust(
+  context: AudioContext, outputs: readonly GainNode[],
+): Promise<FaustVoiceControls[]> {
+  const { generator, factory } = await loadFaust('dsp');
   const controls: FaustVoiceControls[] = [];
   // The first Worklet node registers the processor for this context.
   for (const output of outputs) {
@@ -118,4 +122,11 @@ export async function connectFaust(
     }
   }
   return controls;
+}
+
+export async function createFaustEffects(context: AudioContext) {
+  const { generator, factory } = await loadFaust('effects');
+  const node = await generator.createNode(context, 'minichord-fx', factory, !context.audioWorklet, FAUST_BLOCK_SIZE);
+  if (!node) throw new Error('Faust effects initialization failed');
+  return node;
 }

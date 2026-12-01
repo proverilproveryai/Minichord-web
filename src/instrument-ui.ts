@@ -1,5 +1,6 @@
 import { MODES, PLAYING_WINDOWS, SharedHarmony, nameOfPitch, type NoteEvent, type ScaleMode } from './instrument.ts';
-import { Synth } from './audio.ts';
+import { Synth, type SynthSlot } from './audio.ts';
+import type { Effect } from './effects.ts';
 import { setupMidiPanel } from './midi-panel.ts';
 import { mountPlayingWindow } from './performance-ui.ts';
 import { Arpeggiator } from './arpeggiator.ts';
@@ -24,13 +25,13 @@ export function mountInstrument(suspendOnBlur: boolean): {
     scheduleAudio: synth.scheduleArpeggio.bind(synth),
     playMidi: (event: NoteEvent) => midi.play([event]),
   };
-  const arps = { upper: new Arpeggiator('upper', arpOutput), lower: new Arpeggiator('lower', arpOutput) };
-  for (const slot of PLAYING_WINDOWS) arps[slot].setHarmony(harmony.current.chord, harmony.roots);
+  const arp = new Arpeggiator('upper', arpOutput);
+  arp.setHarmony(harmony.current.chord, harmony.roots);
   const windows = {
-    upper: mountPlayingWindow(element('upper-window'), 'upper', 'chord', harmony, play, refreshHarmony,
-      arps.upper, runArps, () => synth.silenceWindow('upper')),
-    lower: mountPlayingWindow(element('lower-window'), 'lower', 'harp', harmony, play, refreshHarmony,
-      arps.lower, runArps, () => synth.silenceWindow('lower')),
+    upper: mountPlayingWindow(element('upper-window'), 'upper', 'harp', harmony, play, refreshHarmony,
+      arp, runArps, () => synth.silenceWindow('upper')),
+    lower: mountPlayingWindow(element('lower-window'), 'lower', 'chord', harmony, play, refreshHarmony,
+      undefined, runArps, () => synth.silenceWindow('lower')),
   };
   const { upper, lower } = windows;
   let arpTimer: number | undefined;
@@ -38,15 +39,12 @@ export function mountInstrument(suspendOnBlur: boolean): {
   function runArps(now = performance.now()): void {
     window.clearTimeout(arpTimer);
     const snapshot = transport.read(now);
+    if ('bpm' in snapshot) synth.effects.setTempo(snapshot.bpm);
     if (application.dataset.transport !== snapshot.state) application.dataset.transport = snapshot.state;
-    let nextDue = Infinity;
-    for (const slot of PLAYING_WINDOWS) {
-      const arp = arps[slot];
-      const wasArmed = arp.armed;
-      nextDue = Math.min(nextDue, arp.update(snapshot, now) ?? Infinity);
-      if (arp.armed !== wasArmed) windows[slot].refresh();
-    }
-    if (snapshot.state === 'playing' && (arps.upper.armed || arps.lower.armed)) {
+    const wasArmed = arp.armed;
+    const nextDue = arp.update(snapshot, now) ?? Infinity;
+    if (arp.armed !== wasArmed) upper.refresh();
+    if (snapshot.state === 'playing' && arp.armed) {
       const delay = Math.max(1, Math.min(12, nextDue - performance.now()));
       arpTimer = window.setTimeout(() => runArps(), delay);
     }
@@ -58,10 +56,9 @@ export function mountInstrument(suspendOnBlur: boolean): {
   }
 
   function refreshHarmony(): void {
-    for (const slot of PLAYING_WINDOWS) {
-      arps[slot].setHarmony(harmony.current.chord, harmony.roots);
-      windows[slot].refresh();
-    }
+    arp.setHarmony(harmony.current.chord, harmony.roots);
+    upper.refresh();
+    lower.refresh();
     runArps();
   }
 
@@ -160,6 +157,16 @@ export function mountInstrument(suspendOnBlur: boolean): {
     const slider = element<HTMLInputElement>('synth-' + slot + '-volume');
     slider.addEventListener('input', () => synth.setOutputLevel(slot, slider.valueAsNumber / 100));
   }
+  for (const slider of document.querySelectorAll<HTMLInputElement>('input[data-fx][data-slot]')) {
+    slider.addEventListener('input', () =>
+      synth.effects.setLevel(slider.dataset.fx as Effect, slider.dataset.slot as SynthSlot, slider.valueAsNumber / 100));
+  }
+  const division = element<HTMLSelectElement>('delay-division');
+  division.addEventListener('change', () => synth.effects.setDivision(Number(division.value)));
+  const feedback = element<HTMLInputElement>('delay-feedback');
+  feedback.addEventListener('input', () => synth.effects.setFeedback(feedback.valueAsNumber / 100));
+  const tail = element<HTMLInputElement>('reverb-tail');
+  tail.addEventListener('input', () => synth.effects.setTail(tail.valueAsNumber));
   applySynthRoutes();
 
   let enablingAudio = false;

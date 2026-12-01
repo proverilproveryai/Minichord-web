@@ -2,11 +2,13 @@ import { PLAYING_WINDOWS, type NoteEvent, type PlayingWindow } from './instrumen
 
 import { connectFaust } from './faust-audio.ts';
 import { FaustVoiceBank } from './faust-voices.ts';
+import { EffectsBus } from './effects.ts';
 
 export type SynthSlot = 'A' | 'B';
 
 export class Synth {
   private context?: AudioContext;
+  private mix?: DynamicsCompressorNode;
   private buses?: Record<PlayingWindow, GainNode>;
   private outputs?: Record<SynthSlot, GainNode>;
   private sends?: Record<PlayingWindow, Record<SynthSlot, GainNode>>;
@@ -14,6 +16,7 @@ export class Synth {
   private readonly levels: Record<PlayingWindow, number> = { upper: 0.55, lower: 0.8 };
   private readonly outputLevels: Record<SynthSlot, number> = { A: 1, B: 1 };
   private readonly routes: Record<PlayingWindow, SynthSlot> = { upper: 'A', lower: 'B' };
+  readonly effects = new EffectsBus();
 
   onStateChange?: (state: AudioContextState) => void;
 
@@ -30,13 +33,21 @@ export class Synth {
       if (context.state !== 'running') throw new Error('AudioContext did not start');
       window.clearTimeout(timeout);
       if (!this.voices) {
-        const [upper, lower] = await connectFaust(context, [this.buses!.upper, this.buses!.lower]);
+        const [banks, effects] = await Promise.allSettled([
+          connectFaust(context, [this.buses!.upper, this.buses!.lower]),
+          this.effects.connect(context, this.outputs!, this.mix!),
+        ]);
+        if (banks.status === 'rejected') throw banks.reason;
+        if (effects.status === 'rejected') throw effects.reason;
+        if (context.state !== 'running') throw new Error('AudioContext interrupted during initialization');
+        const [upper, lower] = banks.value;
         this.voices = { upper: new FaustVoiceBank(upper), lower: new FaustVoiceBank(lower) };
       }
     } catch (error) {
       this.silence();
       this.context = undefined;
       this.voices = undefined;
+      this.effects.resetGraph();
       void context.close().catch(() => {});
       throw error;
     } finally {
@@ -101,7 +112,17 @@ export class Synth {
     const context = new AudioContext({ latencyHint: 'interactive' });
     const limiter = context.createDynamicsCompressor();
     limiter.threshold.value = -14;
-    limiter.connect(context.destination);
+    const ceiling = context.createWaveShaper();
+    ceiling.curve = Float32Array.from({ length: 2049 }, (_, index) => {
+      const sample = index / 1024 - 1;
+      const amplitude = Math.abs(sample);
+      const knee = 0.72;
+      const headroom = 0.17;
+      return amplitude <= knee ? sample
+        : Math.sign(sample) * (knee + headroom * Math.tanh((amplitude - knee) / headroom));
+    });
+    limiter.connect(ceiling);
+    ceiling.connect(context.destination);
     const outputs = { A: context.createGain(), B: context.createGain() };
     for (const slot of ['A', 'B'] as const) {
       outputs[slot].gain.value = this.outputLevels[slot];
@@ -122,6 +143,7 @@ export class Synth {
       }
     }
     this.outputs = outputs;
+    this.mix = limiter;
     this.buses = buses;
     this.sends = sends;
     this.context = context;

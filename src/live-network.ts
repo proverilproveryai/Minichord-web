@@ -8,6 +8,20 @@ export function isLivePage(): boolean {
   return document.querySelector('meta[name="minichord-live"][content="local"]') !== null;
 }
 
+export function showLiveSession(state: 'waiting' | 'connecting' | 'connected' | 'disconnected' | 'error'): void {
+  const status = document.querySelector<HTMLElement>('#live-session')!;
+  const labels = {
+    waiting: 'Ожидание ссылки Ableton Live',
+    connecting: 'Подключение к Ableton Live…',
+    connected: 'Подключено к Ableton Live',
+    disconnected: 'Связь с Ableton Live прервана',
+    error: 'Ошибка подключения к Ableton Live',
+  };
+  status.hidden = false;
+  status.dataset.state = state;
+  status.textContent = labels[state];
+}
+
 export function setupLiveNetwork(
   token: string,
   silence: (keepArpsArmed?: boolean) => void,
@@ -46,8 +60,8 @@ export function setupLiveNetwork(
     const upper = route('chord');
     midi.setRoutes({ upper, lower: shared ? upper : route('harp') });
     status.textContent = shared
-      ? 'Wi-Fi MIDI подключён. Обе партии идут на дорожку Chords / Server.'
-      : 'Wi-Fi MIDI подключён. Верхнее окно идёт в Chords / Server, нижнее — в Harp / Receiver.';
+      ? 'Обе партии идут на дорожку Chords / Server.'
+      : 'Верхнее окно идёт в Chords / Server, нижнее — в Harp / Receiver.';
   }
 
   function tick(): void {
@@ -74,7 +88,8 @@ export function setupLiveNetwork(
     if (socket) return;
     button.disabled = true;
     monitor.hidden = false;
-    status.textContent = 'Подключение к Ableton Live…';
+    showLiveSession('connecting');
+    status.textContent = '';
     clock = new LiveTransport();
     released = false;
     tick();
@@ -90,6 +105,8 @@ export function setupLiveNetwork(
       switch (message?.type) {
         case 'hello':
           active = true;
+          showLiveSession('connected');
+          button.hidden = true;
           rememberLiveToken(token);
           lastPing = -Infinity;
           applyRoutes();
@@ -120,11 +137,13 @@ export function setupLiveNetwork(
       silence();
       clock = new LiveTransport();
       tick();
+      showLiveSession(wasConnected ? 'disconnected' : 'error');
+      button.hidden = false;
       button.disabled = false;
       button.textContent = 'Переподключиться к Live';
       status.textContent = wasConnected
-        ? 'Связь с Live прервана. Проверьте Wi-Fi. Если Max перезапускался, вставьте свежую ссылку.'
-        : 'Live не принял подключение. Вставьте свежую ссылку из Max и закройте другие приложения Minichord, подключённые к Live.';
+        ? 'Проверьте Wi-Fi. Если Max перезапускался, вставьте свежую ссылку.'
+        : 'Вставьте свежую ссылку из Max и закройте другие приложения Minichord, подключённые к Live.';
     });
   }
 

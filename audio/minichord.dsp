@@ -7,11 +7,12 @@ harp(i) = hslider("harp%i", 0, 0, 1, 1);
 fast(i) = hslider("fast%i", 0, 0, 1, 1);
 stamp(i) = hslider("stamp%i", 0, 0, 1048575, 1);
 gate(i) = hslider("gate%i", 0, 0, 1, 1);
+cut(i) = hslider("cut%i", 0, 0, 1, 1);
 
 wrap(x) = x - floor(x);
 
 // A new stamp resets phase and attack even when a held voice is reused.
-voice(i) = wave * envelope * level(i)
+voice(i) = wave * envelope * level(i) * fade
 with {
   isHarp = harp(i);
   pulse = stamp(i) != (stamp(i))';
@@ -31,6 +32,7 @@ with {
   release = select2(fast(i), 0.025, 0.008);
   releasePole = exp(-1 / (release * ma.SR));
   envelope = +(pressed * held) ~ *((1 - pressed) * releasePole);
+  fade = (\(previous).(min(1.0, max(0.0, (1 - cut(i)) + previous - cut(i) / (0.005 * ma.SR))))) ~ _;
 };
 
 process = sum(i, 16, voice(i));

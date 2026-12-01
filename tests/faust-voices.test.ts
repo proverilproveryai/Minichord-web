@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BlockParameterQueue, FAUST_VOICES, type VoiceParameters } from '../src/faust-audio.ts';
 import { FaustVoiceBank } from '../src/faust-voices.ts';
+import { delaySeconds } from '../src/effects.ts';
 import type { NoteEvent } from '../src/instrument.ts';
 
 const attack = (voice: string, note = 60): Extract<NoteEvent, { type: 'noteOn' }> =>
@@ -53,8 +54,31 @@ test('a full bank steals the oldest releasing voice and ignores cancellation fro
   assert.deepEqual(cuts, [[15, .055]]);
   const latest = writes.at(-1)!;
   assert.equal(latest.voice, 15);
+  assert.equal(latest.at, .055 + .005);
   cancel(.056);
   assert.deepEqual(cuts, [[15, .055]]);
+});
+
+test('fading slot reuse waits for a full fallback block and future starts stay cancellable', () => {
+  const block = 512 / 48000;
+  const { bank, writes, cuts } = fixture(block);
+  for (let index = 0; index < FAUST_VOICES; index++) bank.play([attack(String(index))], 0, 0);
+  bank.silence(1);
+  bank.play([attack('after fade')], 1, 0);
+  assert.equal(writes.at(-1)?.at, 1 + .005 + block);
+  const cancel = bank.schedule(attack('future'), 2, 2.2, 2.25);
+  cancel(2.05);
+  const voice = cuts.at(-1)![0];
+  bank.play([attack('immediate')], 2.05, 0);
+  assert.equal(writes.at(-1)?.voice, voice);
+  assert.equal(writes.at(-1)?.at, 2.05);
+});
+
+test('effect delay maps clock divisions to seconds and stays inside the DSP buffer', () => {
+  assert.equal(delaySeconds(0.75, 120), 0.375);
+  assert.equal(delaySeconds(0.75, 60), 0.75);
+  assert.equal(delaySeconds(1, 30), 2);
+  assert.equal(delaySeconds(1, 10), 3);
 });
 
 test('a full held bank steals the oldest active voice and silence clears the other slots', () => {

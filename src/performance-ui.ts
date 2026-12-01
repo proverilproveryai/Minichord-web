@@ -22,7 +22,7 @@ export function mountPlayingWindow(
   shared: SharedHarmony,
   play: (events: ReturnType<Instrument['dispatch']>, audioDelay?: number) => void,
   onHarmonyChange: () => void,
-  arp: Arpeggiator,
+  arp: Arpeggiator | undefined,
   syncArps: () => void,
   silenceAudio: () => void,
 ): ModuleView & { silence: (keepArpArmed?: boolean) => void } {
@@ -31,7 +31,13 @@ export function mountPlayingWindow(
   const content = host.querySelector<HTMLElement>('.module-content')!;
   const knobs = host.querySelector<HTMLElement>('.module-knobs')!;
   const instrument = new Instrument(slot, shared);
-  const picker = setupModulePicker(host, slot, select);
+  const picker = arp ? setupModulePicker(host, slot, select) : undefined;
+  if (!picker) {
+    const caption = document.createElement('span');
+    caption.className = 'module-name';
+    caption.textContent = 'Аккорды';
+    host.querySelector('.module-picker')!.replaceWith(caption);
+  }
   let current = initial;
   let view = mount(initial);
 
@@ -42,16 +48,16 @@ export function mountPlayingWindow(
   }
 
   function mount(kind: ModuleKind): ModuleView {
-    picker.showCurrent(kind);
+    picker?.showCurrent(kind);
     host.dataset.module = kind;
-    if (kind === 'chord') return mountChords(content, knobs, instrument, dispatch);
     if (kind === 'harp') return mountHarp(content, knobs, instrument, dispatch);
-    return mountArpeggiator(content, knobs, instrument, arp, syncArps);
+    if (kind === 'arp' && arp) return mountArpeggiator(content, knobs, instrument, arp, syncArps);
+    return mountChords(content, knobs, instrument, dispatch);
   }
 
   function silence(keepArpArmed = false): void {
-    if (keepArpArmed) arp.stop();
-    else arp.setArmed(false);
+    if (keepArpArmed) arp?.stop();
+    else arp?.setArmed(false);
     dispatch({ type: 'silence' });
     releaseInputs();
     view.refresh();
@@ -67,7 +73,7 @@ export function mountPlayingWindow(
   }
 
   function releaseInputs(): void {
-    picker.close();
+    picker?.close();
     view.releaseInputs();
   }
 

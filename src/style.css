@@ -75,7 +75,10 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
 .live-link p:empty, #launch-live:empty { display: none; }
 #launch-live { width: 100%; border-top: 1px solid var(--border); padding-top: 1rem; }
 #local-live-link { width: min(100%, 24rem); }
-#back-to-standalone { color: var(--accent); }
+#back-to-standalone { display: inline-grid; place-items: center; min-height: 44px; padding: .5rem .85rem; border-radius: .65rem; text-decoration: none; }
+.live-session { padding: .6rem .8rem; border-radius: .6rem; border: 1px solid var(--border); font-weight: 650; }
+.live-session[data-state="connected"] { color: #b7e7c2; background: #27382f; border-color: #537662; }
+.live-session:is([data-state="disconnected"], [data-state="error"]) { color: var(--accent); }
 .masthead, .settings, .sections { padding: .8rem clamp(.75rem, 3vw, 2rem); }
 .masthead, .display { align-items: center; gap: .5rem; }
 .display { display: flex; }
@@ -124,6 +127,7 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
 .playing-area { min-block-size: 0; }
 .module-main { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: .45rem; min-width: 0; min-height: 0; }
 .module-picker { width: min(100%, 12rem); }
+.module-name { display: flex; align-items: center; min-height: 2.75rem; font-weight: 650; color: var(--muted); }
 .module-choice {
   display: flex;
   justify-content: space-between;
@@ -250,6 +254,7 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
 .string.active::after { background: #fff2d3; }
 .settings { display: grid; align-content: start; justify-items: start; gap: .85rem; }
 .settings-grid { display: grid; width: 100%; gap: .7rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+.effects-settings { width: 100%; }
 .settings fieldset {
   display: grid;
   align-content: start;
@@ -383,7 +388,7 @@ input[type="range"] { accent-color: var(--accent); width: 100%; min-height: 1.55
   .sharp { min-inline-size: clamp(2rem, 6cqw, 2.75rem); }
 }
 @container playing-module (max-height: 160px) {
-  :is(.module-choice, .display button, .arp-toggle, .arp-pad) {
+  :is(.module-choice, .module-name, .display button, .arp-toggle, .arp-pad) {
     min-block-size: clamp(1.65rem, 28cqh, 2.75rem);
     padding-block: .125rem;
   }

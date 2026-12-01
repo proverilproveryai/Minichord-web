@@ -1,7 +1,7 @@
 import { MidiClock } from './clock.ts';
 import { MidiOutput, type MidiRoute } from './midi.ts';
 import { PLAYING_WINDOWS, type PlayingWindow } from './instrument.ts';
-import { isLivePage, setupLiveNetwork } from './live-network.ts';
+import { isLivePage, setupLiveNetwork, showLiveSession } from './live-network.ts';
 import { setupMidiRouting } from './midi-routing.ts';
 import type { TransportSource } from './transport.ts';
 import { setupInternalTransport } from './internal-clock-ui.ts';
@@ -24,6 +24,7 @@ export function setupMidiPanel(
     get('back-to-standalone').hidden = new URLSearchParams(location.search).get('from') !== 'pages';
     const liveToken = currentLiveToken();
     if (liveToken) return setupLiveNetwork(liveToken, silence, transportChanged);
+    showLiveSession('waiting');
     button.hidden = true;
     status.textContent = 'Нажмите Start в Minichord Wi-Fi и вставьте полную ссылку сюда.';
     return { midi: new MidiOutput(), transport: { read: () => ({ state: 'waiting' }) } };

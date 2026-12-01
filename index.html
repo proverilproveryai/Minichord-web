@@ -85,11 +85,37 @@
             <label>Уровень выхода <input id="synth-B-volume" type="range" min="0" max="100" value="100"></label>
           </fieldset>
         </div>
+        <fieldset class="effects-settings">
+          <legend>Эффекты</legend>
+          <div class="settings-grid">
+            <fieldset>
+              <legend>Ping-pong Delay</legend>
+              <label>Посылка A <input type="range" min="0" max="100" value="0" data-fx="delay" data-slot="A"></label>
+              <label>Посылка B <input type="range" min="0" max="100" value="0" data-fx="delay" data-slot="B"></label>
+              <label>Деление Clock
+                <select id="delay-division">
+                  <option value="0.25">1/16</option>
+                  <option value="0.5">1/8</option>
+                  <option value="0.75" selected>1/8 с точкой</option>
+                  <option value="1">1/4</option>
+                </select>
+              </label>
+              <label>Feedback <input id="delay-feedback" type="range" min="0" max="75" value="35"></label>
+            </fieldset>
+            <fieldset>
+              <legend>Zita Reverb</legend>
+              <label>Посылка A <input type="range" min="0" max="100" value="0" data-fx="reverb" data-slot="A"></label>
+              <label>Посылка B <input type="range" min="0" max="100" value="0" data-fx="reverb" data-slot="B"></label>
+              <label>Длина хвоста <input id="reverb-tail" type="range" min="0.5" max="6" step="0.1" value="1.8"></label>
+            </fieldset>
+          </div>
+        </fieldset>
       </section>
       <section id="panel-connection" class="settings midi" role="tabpanel" aria-labelledby="tab-connection" hidden>
+        <p id="live-session" class="live-session" role="status" hidden></p>
+        <a id="back-to-standalone" class="primary" href="https://proverilproveryai.github.io/Minichord-web/" hidden>Играть автономно</a>
         <button type="button" id="back-to-launcher" hidden>Выбор режима</button>
         <div id="local-live-link" hidden></div>
-        <a id="back-to-standalone" href="https://proverilproveryai.github.io/Minichord-web/" hidden>Играть автономно</a>
         <button type="button" id="midi-enable">Подключить MIDI</button>
         <div id="midi-mode" role="group" aria-labelledby="midi-mode-label" hidden>
           <span id="midi-mode-label">MIDI-маршрут</span>
