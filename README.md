@@ -1,6 +1,6 @@
 # webchordus
 
-Сенсорный инструмент с аккордами, арфой и арпеджиатором. Можно играть со встроенным звуком или отправлять ноты в Ableton Live по Wi-Fi и на внешние выходы через Web MIDI. [Открыть инструмент](https://proverilproveryai.github.io/Minichord-web/) · [Оригинальный minichord](https://github.com/BenjaminPoilve/minichord)
+Сенсорный инструмент с аккордами, арфой и арпеджиатором. Можно играть со встроенным звуком или отправлять ноты в Ableton Live по Wi-Fi и на внешние выходы через Web MIDI. [Открыть инструмент](https://proverilproveryai.github.io/webchordus/) · [Оригинальный minichord](https://github.com/BenjaminPoilve/minichord)
 
 ## Играть в браузере
 
@@ -19,7 +19,7 @@
 
 ## Подключить Ableton Live по Wi-Fi
 
-Нужны Ableton Live 12 с Max for Live на базе Max 9 и планшет в той же локальной сети. Готовый `.amxd` доступен на странице загрузок после публикации текущей сборки. [Загрузки webchordus](https://proverilproveryai.github.io/Minichord-web/downloads/)
+Нужны Ableton Live 12 с Max for Live на базе Max 9 и планшет в той же локальной сети. Готовый `.amxd` доступен на странице загрузок после публикации текущей сборки. [Загрузки webchordus](https://proverilproveryai.github.io/webchordus/downloads/)
 
 1. Поставьте файл на MIDI-дорожку перед инструментом. Выберите **Chords / Server** и нажмите **Start**.
 2. Откройте в Chrome на планшете `http://webchordus.local:8765/`. На iPad добавьте локальную страницу на экран «Домой» и откройте со значка. На Android используйте кнопку полноэкранного запуска.
