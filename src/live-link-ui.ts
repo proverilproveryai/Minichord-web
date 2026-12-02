@@ -11,7 +11,7 @@ export function mountLiveLinkForm(host: HTMLElement): void {
     event.preventDefault();
     const link = parseLiveLink(input.value);
     if (!link) {
-      status.textContent = 'Введите локальный адрес, показанный в Minichord Wi-Fi.';
+      status.textContent = 'Введите локальный адрес, показанный в webchordus Wi-Fi.';
       return;
     }
     input.value = '';

@@ -1,26 +1,13 @@
 import Max from 'max-api';
-import { execFile } from 'node:child_process';
 import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { startReceiver } from './receiver.mjs';
-import assets from 'minichord:web';
+import assets from 'webchordus:web';
 
 let receiver;
 let operation = Promise.resolve();
 const heartbeat = () => Max.outlet('heartbeat');
 let ticker;
-
-async function localName() {
-  if (platform() !== 'darwin') return;
-  try {
-    const { stdout } = await promisify(execFile)('/usr/sbin/scutil', ['--get', 'LocalHostName'], { timeout: 1000 });
-    const label = stdout.trim().toLowerCase();
-    if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) return label + '.local';
-  } catch {
-    // The local IPv4 addresses remain available.
-  }
-}
 
 function pairingFile() {
   const home = homedir();
@@ -48,10 +35,10 @@ function queue(action) {
 Max.addHandlers({
   start: () => queue(async () => {
     if (!receiver) receiver = await startReceiver({
-      assets, emit: sendToMax, localName: await localName(), pairingFile: pairingFile(),
+      assets, emit: sendToMax, advertise: true, pairingFile: pairingFile(),
     });
     Max.outlet('url', receiver.urls.join('\n'));
-    Max.outlet('status', receiver.urls.length ? 'Waiting for browser' : 'No LAN IPv4 address. Connect the computer to the local network.');
+    Max.outlet('status', 'Waiting for browser');
     Max.outlet('server', 1);
     if (!ticker) ticker = setInterval(heartbeat, 500);
     heartbeat();
@@ -75,6 +62,7 @@ Max.addHandlers({
       await current.close();
     }
     Max.outlet('url', '');
+    Max.outlet('address', '');
     Max.outlet('server', 0);
   }),
   transport: (position, tempo, playing) => receiver?.transport(position, tempo, playing),

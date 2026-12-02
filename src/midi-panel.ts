@@ -5,6 +5,7 @@ import { isLivePage, setupLiveNetwork } from './live-network.ts';
 import { setupMidiRouting } from './midi-routing.ts';
 import type { TransportSource } from './transport.ts';
 import { setupInternalTransport } from './internal-clock-ui.ts';
+import { mountLiveLinkForm } from './live-link-ui.ts';
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const selected = <P extends MIDIPort>(ports: ReadonlyMap<string, P> | undefined, id: string) => {
@@ -25,6 +26,7 @@ export function setupMidiPanel(
   }
   const transport = setupInternalTransport(transportChanged);
   get('live-help').hidden = false;
+  mountLiveLinkForm(get('alternate-live-link'));
   const routes = get('midi-routes');
   const lowerRoute = get('midi-lower-route');
   const primaryLabel = get('midi-primary-label');

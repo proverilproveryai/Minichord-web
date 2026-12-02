@@ -101,7 +101,7 @@ function status(message) {
 function fault(message) {
     if (state === 'closing' || state === 'idle') return;
     show(message);
-    post('Minichord Wi-Fi: ' + message + '\n');
+    post('webchordus Wi-Fi: ' + message + '\n');
     shutDown();
 }
 

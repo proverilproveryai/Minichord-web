@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Minichord Web",
-  "short_name": "Minichord",
+  "name": "webchordus",
+  "short_name": "webchordus",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

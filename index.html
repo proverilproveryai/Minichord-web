@@ -9,21 +9,21 @@
   <link rel="manifest" href="%BASE_URL%minichord.webmanifest">
   <link rel="apple-touch-icon" href="%BASE_URL%minichord-192.png">
   <meta name="description" content="Сенсорный браузерный инструмент с аккордами и арфой.">
-  <title>Minichord Web</title>
+  <title>webchordus</title>
 </head>
 <body>
   <main class="entry" id="entry">
-    <h1>Minichord <span>Web</span></h1>
+    <h1>webchordus</h1>
     <button type="button" class="primary" id="enter-fullscreen">Развернуть на весь экран</button>
     <p id="fullscreen-status" role="status" hidden></p>
-    <div id="launch-live"></div>
+    <a id="download-live" href="%BASE_URL%downloads/" hidden>Загрузки для Ableton Live</a>
   </main>
   <div id="module-menu-layer"></div>
 
   <template id="instrument-template">
     <main class="instrument">
       <header class="masthead">
-        <h1>Minichord <span>Web</span></h1>
+        <h1>webchordus</h1>
         <div class="scale-controls" role="group" aria-label="Тональность">
           <select id="scale-tonic" aria-label="Тоника"></select>
           <select id="scale-mode" aria-label="Лад"></select>
@@ -135,7 +135,18 @@
         </div>
         <label id="clock-input" hidden>Вход Clock (монитор) <select id="clock-port"></select></label>
         <p id="midi-status" role="status"></p>
-        <p id="live-help" hidden>Для Ableton Live по Wi-Fi нажмите Start в Minichord Wi-Fi и откройте на планшете адрес из устройства.</p>
+        <section id="live-help" hidden>
+          <h2>Ableton Live по Wi-Fi</h2>
+          <ol>
+            <li>Скачайте файл <a href="%BASE_URL%downloads/">webchordus Wi-Fi.amxd</a> и добавьте его на MIDI-дорожку перед инструментом.</li>
+            <li>Выберите <strong>Chords / Server</strong> и нажмите <strong>Start</strong>. На устройстве в той же сети откройте <a href="http://webchordus.local:8765/">http://webchordus.local:8765/</a>.</li>
+            <li>На iPad добавьте локальную страницу на экран «Домой» в Chrome. Откройте её со значка и нажмите <strong>Подключить</strong>, затем <strong>Allow</strong> в Max.</li>
+          </ol>
+          <details>
+            <summary>Другой локальный адрес</summary>
+            <div id="alternate-live-link"></div>
+          </details>
+        </section>
         <div id="clock-monitor" class="clock-monitor" hidden>
           <output id="clock-state" aria-live="off"></output>
           <progress id="clock-phase" aria-label="Позиция в доле" max="1" value="0"></progress>
@@ -161,7 +172,7 @@
   </template>
   <template id="live-link-template">
     <form class="live-link">
-      <label>Локальный адрес из Minichord Wi-Fi
+      <label>Локальный адрес из webchordus Wi-Fi
         <input type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" required>
       </label>
       <button type="submit">Открыть Live</button>

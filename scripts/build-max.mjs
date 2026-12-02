@@ -24,7 +24,9 @@ const require = createRequire(import.meta.url);
 async function collect(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) await collect(path);
+    if (entry.isDirectory()) {
+      if (directory !== root || entry.name !== 'downloads') await collect(path);
+    }
     else if (mime[extname(path)]) {
       const extension = extname(path);
       const key = '/' + relative(root, path).split(sep).join('/');
@@ -38,12 +40,11 @@ async function collect(directory) {
 await collect(root);
 if (!assets['/index.html']) throw new Error('Missing built index.html');
 assets['/index.html'].body = assets['/index.html'].body
-  .replace('<head>', '<head>\n  <meta name="minichord-live" content="local">')
-  .replace('<title>Minichord Web</title>', '<title>Minichord Live</title>');
-const manifest = JSON.parse(assets['/minichord.webmanifest'].body);
-manifest.name = manifest.short_name = 'Minichord Live';
-assets['/minichord.webmanifest'].body = JSON.stringify(manifest);
+  .replace('<head>', '<head>\n  <meta name="webchordus-live" content="local">');
 assets['/'] = assets['/index.html'];
+
+const licenses = await Promise.all(['ws', 'dns-packet', '@leichtgewicht/ip-codec'].map(name =>
+  readFile(join(root, '..', 'node_modules', name, 'LICENSE'), 'utf8')));
 
 const bundle = await build({
   stdin: {
@@ -56,12 +57,12 @@ const bundle = await build({
   platform: 'node',
   target: 'node18',
   external: ['max-api'],
-  banner: { js: '/*\n' + await readFile(new URL('../node_modules/ws/LICENSE', import.meta.url), 'utf8') + '\n*/' },
+  banner: { js: '/*\n' + licenses.join('\n\n') + '\n*/' },
   write: false,
   plugins: [{
-    name: 'minichord-web-assets',
+    name: 'webchordus-web-assets',
     setup(context) {
-      context.onResolve({ filter: /^minichord:web$/ }, args => ({ path: args.path, namespace: 'web' }));
+      context.onResolve({ filter: /^webchordus:web$/ }, args => ({ path: args.path, namespace: 'web' }));
       context.onLoad({ filter: /.*/, namespace: 'web' }, () => ({
         contents: JSON.stringify(assets), loader: 'json',
       }));
@@ -69,7 +70,8 @@ const bundle = await build({
       context.onResolve({ filter: /^\./ }, args => ({
         path: require.resolve(join(args.resolveDir, args.path)), namespace: 'local',
       }));
-      context.onResolve({ filter: /^ws$/ }, () => ({ path: require.resolve('ws'), namespace: 'local' }));
+      context.onResolve({ filter: /^(ws|dns-packet|@leichtgewicht\/ip-codec)$/ }, args =>
+        ({ path: require.resolve(args.path, { paths: [args.resolveDir] }), namespace: 'local' }));
       context.onResolve({ filter: /^(bufferutil|utf-8-validate)$/ }, args => ({ path: args.path, external: true }));
       context.onLoad({ filter: /.*/, namespace: 'local' }, async ({ path }) => ({
         contents: await readFile(path, 'utf8'), resolveDir: dirname(path),

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 
-const source = readFileSync(new URL('../max/minichord-wifi-control.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../max/webchordus-wifi-control.js', import.meta.url), 'utf8');
 
 function controller() {
   const outputs: unknown[][] = [];

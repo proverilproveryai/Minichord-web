@@ -1,6 +1,6 @@
 const dev = 'minichord-web-harp';
-export const controlName = 'minichord-wifi-control.js';
-export const deviceName = 'Minichord Wi-Fi.amxd';
+export const controlName = 'webchordus-wifi-control.js';
+export const deviceName = 'webchordus Wi-Fi.amxd';
 
 export function devicePatch(receiverCode) {
   const boxes = [];
@@ -22,7 +22,7 @@ export function devicePatch(receiverCode) {
     lines.push({ patchline: { source: [ids.get(from), outlet], destination: [ids.get(to), inlet], order } });
   }
 
-  ui('title', 'comment', 'Minichord Wi-Fi', [8, 6, 250, 22], { fontsize: 15 });
+  ui('title', 'comment', 'webchordus Wi-Fi', [8, 6, 250, 22], { fontsize: 15 });
   ui('role', 'live.tab', undefined, [8, 34, 252, 22], {
     varname: 'track_role',
     parameter_enable: 1,
@@ -43,7 +43,8 @@ export function devicePatch(receiverCode) {
   ui('allow', 'live.text', 'Allow', [374, 34, 45, 22], { mode: 0, parameter_enable: 0 });
   ui('reset-pairing', 'live.text', 'Reset pairing', [424, 34, 78, 22], { mode: 0, parameter_enable: 0 });
   ui('status', 'comment', 'Press Start to open a Wi-Fi session', [8, 58, 492, 21]);
-  ui('url', 'textedit', '', [8, 82, 495, 63], { keymode: 1, wordwrap: 1 });
+  ui('address-status', 'comment', '', [8, 80, 495, 20]);
+  ui('url', 'textedit', '', [8, 102, 495, 43], { keymode: 1, wordwrap: 1 });
   ui('hint', 'comment', 'On iPad, open the address in Chrome and add it to Home Screen.', [8, 147, 495, 19]);
   box('node', 'node.codebox', undefined, {
     code: receiverCode,
@@ -53,9 +54,9 @@ export function devicePatch(receiverCode) {
     saved_object_attributes: { autostart: 0, restart: 0, watch: 0 },
   });
   obj('controller', 'js ' + controlName);
-  obj('route-node', 'route note url server heartbeat');
+  obj('route-node', 'route note url server heartbeat address');
   obj('lifecycle', 'prepend lifecycle');
-  obj('diagnostics', 'print Minichord_WiFi');
+  obj('diagnostics', 'print webchordus_WiFi');
   box('start-command', 'message', 'start');
   box('stop-command', 'message', 'stop');
   box('allow-command', 'message', 'allow');
@@ -75,6 +76,7 @@ export function devicePatch(receiverCode) {
   obj('role-trigger', 't i b');
   obj('role-source', '+ 1');
   obj('set-url', 'prepend set');
+  obj('set-address-status', 'prepend set');
   obj('watchdog', 'delay 1800');
   obj('reset-watchdog', 't b b');
   box('stop-poll', 'message', '0');
@@ -132,7 +134,9 @@ export function devicePatch(receiverCode) {
   wire('route-node', 'poll', { outlet: 2, order: 1 });
   wire('server-state', 'controller');
   wire('route-node', 'reset-watchdog', { outlet: 3 });
-  wire('route-node', 'controller', { outlet: 4 });
+  wire('route-node', 'set-address-status', { outlet: 4 });
+  wire('set-address-status', 'address-status');
+  wire('route-node', 'controller', { outlet: 5 });
   wire('reset-watchdog', 'cancel-watchdog', { outlet: 1 });
   wire('cancel-watchdog', 'watchdog');
   wire('reset-watchdog', 'watchdog');
@@ -147,6 +151,7 @@ export function devicePatch(receiverCode) {
   wire('flush-session', 'flush-follower');
   wire('flush-follower', 'forward');
   wire('empty-url', 'url');
+  wire('empty-url', 'address-status');
   wire('device', 'song-path');
   wire('song-path', 'song', { inlet: 1 });
   wire('poll', 'read');

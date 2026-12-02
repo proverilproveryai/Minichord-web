@@ -1,5 +1,5 @@
 const labels = {
-  waiting: 'Minichord ещё не привязан',
+  waiting: 'webchordus ещё не привязан',
   pending: 'Ожидание подтверждения в Max',
   connecting: 'Подключение к Ableton Live…',
   connected: 'Подключено к Ableton Live',
@@ -65,7 +65,7 @@ export function setupLiveSession(openSocket: () => void, showConnection: () => v
           break;
         case 'pending':
           ticket = result.ticket ?? ticket;
-          display('pending', 'Нажмите Allow в устройстве Minichord Wi-Fi в Ableton.');
+          display('pending', 'Нажмите Allow в устройстве webchordus Wi-Fi в Ableton.');
           retry('poll', 500);
           break;
         case 'unpaired':
@@ -80,7 +80,7 @@ export function setupLiveSession(openSocket: () => void, showConnection: () => v
           display('waiting', 'Max уже запомнил другое приложение. Для смены устройства нажмите Reset pairing в Max.', 'Подключить');
           break;
         case 'busy':
-          display('disconnected', 'Закройте другую вкладку Minichord, подключённую к Live.');
+          display('disconnected', 'Закройте другую вкладку webchordus, подключённую к Live.');
           retry('check', 2000);
           break;
         default:
@@ -90,7 +90,7 @@ export function setupLiveSession(openSocket: () => void, showConnection: () => v
       if (suspended || request !== controller) return;
       if (opening) showConnection();
       opening = false;
-      display('disconnected', 'Проверьте Wi-Fi и нажмите Start в Minichord Wi-Fi.');
+      display('disconnected', 'Проверьте Wi-Fi и нажмите Start в webchordus Wi-Fi.');
       retry(action === 'poll' ? 'poll' : 'check', 2000);
     } finally {
       window.clearTimeout(timeout);

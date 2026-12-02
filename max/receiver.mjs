@@ -3,9 +3,10 @@ import { networkInterfaces } from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createPairing } from './pairing.mjs';
+import { localHostname, watchLocalAddress } from './local-address.mjs';
 
 export function receiverAddresses(interfaces = networkInterfaces()) {
-  const virtual = /vpn|wireguard|tailscale|zerotier|virtual|hyper-v|vmware|vbox|docker|wsl|(?:^|[-_ ])(?:wintun|tun|tap)\d*(?:$|[-_ ])/i;
+  const virtual = /vpn|wireguard|tailscale|zerotier|virtual|hyper-v|vethernet|vmware|vbox|docker|wsl|(?:^|[-_ ])(?:wintun|tun|tap)\d*(?:$|[-_ ])/i;
   const candidates = Object.entries(interfaces).flatMap(([name, entries]) =>
     (entries ?? []).filter(entry => entry.family === 'IPv4' && !entry.internal)
       .map(({ address }) => ({ address, priority: address.startsWith('169.254.') ? 2 : Number(virtual.test(name)) })));
@@ -14,12 +15,12 @@ export function receiverAddresses(interfaces = networkInterfaces()) {
 }
 
 export async function startReceiver({
-  assets, emit, host = '0.0.0.0', port = 8765, heartbeat = 1000, localName, pairingFile, pairingLifetime,
+  assets, emit, host = '0.0.0.0', port = 8765, heartbeat = 1000, advertise = false, pairingFile, pairingLifetime,
 }) {
   const pairing = await createPairing(pairingFile, emit, pairingLifetime);
   const held = { chord: new Set(), harp: new Set() };
   const clients = new WebSocketServer({ noServer: true, maxPayload: 512 });
-  let allowedHosts;
+  let allowedHosts = new Set();
   let active;
   let snapshot;
   let closing = false;
@@ -109,13 +110,33 @@ export async function startReceiver({
     server.once('error', reject);
     server.listen(port, host, resolve);
   });
-  const addresses = host === '0.0.0.0'
-    ? [localName, ...receiverAddresses()].filter(Boolean) : [host];
-  const urls = [...new Set(addresses)].map(address => 'http://' + address + ':' + server.address().port + '/');
-  allowedHosts = new Set([...urls.map(url => new URL(url).host), '127.0.0.1:' + server.address().port, 'localhost:' + server.address().port]);
+  const boundPort = server.address().port;
+  const addresses = () => host === '0.0.0.0' ? receiverAddresses() : [host];
+  const labels = {
+    publishing: 'Publishing webchordus.local…',
+    ready: 'webchordus.local is ready. IP addresses are fallbacks.',
+    conflict: 'webchordus.local is already in use. Open an IP address below.',
+    unavailable: 'Could not publish webchordus.local. Open an IP address below.',
+    offline: 'No LAN IPv4 address. Connect to Wi-Fi or Ethernet.',
+  };
+  let urls;
+
+  function updateAddresses(current, state) {
+    const hosts = state === 'ready' ? [localHostname, ...current] : current;
+    urls = hosts.map(address => 'http://' + address + ':' + boundPort + '/');
+    allowedHosts = new Set([...hosts, '127.0.0.1', 'localhost'].map(address => address + ':' + boundPort));
+    if (state) {
+      emit('url', urls.join('\n'));
+      emit('address', labels[state]);
+    }
+  }
+
+  let stopAdvertising;
+  if (advertise && host === '0.0.0.0') stopAdvertising = watchLocalAddress(addresses, updateAddresses);
+  else updateAddresses(addresses());
 
   return {
-    urls,
+    get urls() { return urls; },
     approvePairing: pairing.approve,
     async resetPairing() {
       await pairing.reset();
@@ -140,7 +161,7 @@ export async function startReceiver({
       clients.close();
       const closed = new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       server.closeIdleConnections();
-      await Promise.all([closed, pairing.close()]);
+      await Promise.all([closed, pairing.close(), stopAdvertising?.()]);
     },
   };
 }

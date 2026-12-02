@@ -37,7 +37,7 @@ export async function createPairing(file, emit, lifetime = 60_000) {
     clearTimeout(deadline);
     deadline = setTimeout(() => {
       clearPending();
-      if (!trusted) emit('status', 'Pairing expired. Retry from Minichord.');
+      if (!trusted) emit('status', 'Pairing expired. Retry from webchordus.');
     }, lifetime);
     deadline.unref();
   }

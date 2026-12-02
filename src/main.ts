@@ -1,7 +1,6 @@
 import './style.css';
 import { mountInstrument } from './instrument-ui.ts';
 import { isLivePage } from './live-network.ts';
-import { mountLiveLinkForm } from './live-link-ui.ts';
 
 const live = isLivePage();
 const standalone =
@@ -56,7 +55,7 @@ function requestFailed(): void {
   enter.focus();
 }
 
-if (!live) mountLiveLinkForm(document.querySelector<HTMLElement>('#launch-live')!);
+if (!live) document.querySelector<HTMLElement>('#download-live')!.hidden = false;
 
 if (standalone && live) {
   showInstrument();
@@ -65,7 +64,7 @@ if (standalone && live) {
   enter.addEventListener('click', showInstrument);
 } else if (appleMobile) {
   enter.hidden = true;
-  showMessage('В Chrome нажмите «Поделиться» рядом с адресной строкой, выберите «На экран “Домой”» и нажмите «Добавить». Затем запустите Minichord со значка.');
+  showMessage('В Chrome нажмите «Поделиться» рядом с адресной строкой, выберите «На экран “Домой”» и нажмите «Добавить». Затем запустите webchordus со значка.');
 } else if (!document.fullscreenEnabled || typeof target.requestFullscreen !== 'function') {
   enter.hidden = true;
   showMessage('В этом браузере для страницы недоступен полноэкранный режим.');

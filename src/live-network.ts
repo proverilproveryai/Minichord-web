@@ -5,7 +5,7 @@ import type { TransportSource } from './transport.ts';
 import { setupLiveSession } from './live-session.ts';
 
 export function isLivePage(): boolean {
-  return document.querySelector('meta[name="minichord-live"][content="local"]') !== null;
+  return document.querySelector('meta[name="webchordus-live"][content="local"]') !== null;
 }
 
 export function setupLiveNetwork(
