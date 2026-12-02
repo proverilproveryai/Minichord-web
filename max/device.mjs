@@ -40,9 +40,11 @@ export function devicePatch(receiverCode) {
   });
   ui('start', 'live.text', 'Start', [272, 34, 45, 22], { mode: 0, parameter_enable: 0 });
   ui('stop', 'live.text', 'Stop', [323, 34, 45, 22], { mode: 0, parameter_enable: 0 });
+  ui('allow', 'live.text', 'Allow', [374, 34, 45, 22], { mode: 0, parameter_enable: 0 });
+  ui('reset-pairing', 'live.text', 'Reset pairing', [424, 34, 78, 22], { mode: 0, parameter_enable: 0 });
   ui('status', 'comment', 'Press Start to open a Wi-Fi session', [8, 58, 492, 21]);
   ui('url', 'textedit', '', [8, 82, 495, 63], { keymode: 1, wordwrap: 1 });
-  ui('hint', 'comment', 'On iPad, add to Home Screen and paste the full Wi-Fi address in Minichord.', [8, 147, 495, 19]);
+  ui('hint', 'comment', 'On iPad, open the address in Chrome and add it to Home Screen.', [8, 147, 495, 19]);
   box('node', 'node.codebox', undefined, {
     code: receiverCode,
     numinlets: 1,
@@ -56,6 +58,8 @@ export function devicePatch(receiverCode) {
   obj('diagnostics', 'print Minichord_WiFi');
   box('start-command', 'message', 'start');
   box('stop-command', 'message', 'stop');
+  box('allow-command', 'message', 'allow');
+  box('reset-pairing-command', 'message', 'reset_pairing');
   obj('set-role', 'prepend role');
   obj('server-state', 'prepend server');
   obj('parts', 'route chord harp');
@@ -91,8 +95,12 @@ export function devicePatch(receiverCode) {
 
   wire('start', 'start-command');
   wire('stop', 'stop-command');
+  wire('allow', 'allow-command');
+  wire('reset-pairing', 'reset-pairing-command');
   wire('start-command', 'controller');
   wire('stop-command', 'controller');
+  wire('allow-command', 'controller');
+  wire('reset-pairing-command', 'controller');
   wire('controller', 'node');
   wire('controller', 'status', { outlet: 1 });
   wire('controller', 'cleanup', { outlet: 2 });

@@ -13,13 +13,12 @@ function element<T extends HTMLElement>(id: string): T {
 export function mountInstrument(suspendOnBlur: boolean): {
   silence: () => void;
   openChords: () => void;
-  openConnection: () => void;
 } {
   const audioButton = element<HTMLButtonElement>('audio');
   const application = audioButton.closest<HTMLElement>('.instrument')!;
   const harmony = new SharedHarmony();
   const synth = new Synth();
-  const { midi, transport } = setupMidiPanel(silence, runArps);
+  const { midi, transport } = setupMidiPanel(silence, runArps, () => openSection(2, true));
   if (transport instanceof InternalTransport) application.dataset.clock = 'internal';
   const arpOutput = {
     scheduleAudio: synth.scheduleArpeggio.bind(synth),
@@ -194,5 +193,5 @@ export function mountInstrument(suspendOnBlur: boolean): {
   });
 
   runArps();
-  return { silence, openChords, openConnection: () => openSection(2, true) };
+  return { silence, openChords };
 }

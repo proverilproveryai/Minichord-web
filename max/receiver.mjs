@@ -1,8 +1,8 @@
-import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { WebSocket, WebSocketServer } from 'ws';
+import { createPairing } from './pairing.mjs';
 
 export function receiverAddresses(interfaces = networkInterfaces()) {
   const virtual = /vpn|wireguard|tailscale|zerotier|virtual|hyper-v|vmware|vbox|docker|wsl|(?:^|[-_ ])(?:wintun|tun|tap)\d*(?:$|[-_ ])/i;
@@ -13,12 +13,16 @@ export function receiverAddresses(interfaces = networkInterfaces()) {
   return [...new Set(candidates.map(({ address }) => address))];
 }
 
-export async function startReceiver({ assets, emit, host = '0.0.0.0', port = 8765, heartbeat = 1000 }) {
-  const token = randomBytes(16).toString('hex');
+export async function startReceiver({
+  assets, emit, host = '0.0.0.0', port = 8765, heartbeat = 1000, localName, pairingFile, pairingLifetime,
+}) {
+  const pairing = await createPairing(pairingFile, emit, pairingLifetime);
   const held = { chord: new Set(), harp: new Set() };
   const clients = new WebSocketServer({ noServer: true, maxPayload: 512 });
+  let allowedHosts;
   let active;
   let snapshot;
+  let closing = false;
 
   function release() {
     for (const [part, notes] of Object.entries(held)) {
@@ -29,6 +33,14 @@ export async function startReceiver({ assets, emit, host = '0.0.0.0', port = 876
 
   const server = createServer((request, response) => {
     const path = request.url.split('?')[0];
+    if (path === '/live/session' || path === '/live/pair' || path.startsWith('/live/pair/')) {
+      if (closing || !allowedHosts.has(request.headers.host?.toLowerCase())) {
+        response.writeHead(403).end();
+      } else {
+        pairing.handle(request, response, path, Boolean(active));
+      }
+      return;
+    }
     const asset = Object.hasOwn(assets, path) && assets[path];
     if (!asset || !['GET', 'HEAD'].includes(request.method)) {
       response.writeHead(404).end();
@@ -42,8 +54,10 @@ export async function startReceiver({ assets, emit, host = '0.0.0.0', port = 876
   });
 
   server.on('upgrade', (request, socket, head) => {
-    if (request.url !== '/live?key=' + token || request.headers.origin !== 'http://' + request.headers.host || active) {
-      socket.end('HTTP/1.1 ' + (active ? '409 Conflict' : '403 Forbidden') + '\r\nConnection: close\r\n\r\n');
+    const authorized = !closing && request.url === '/live' && allowedHosts.has(request.headers.host?.toLowerCase()) &&
+      request.headers.origin === 'http://' + request.headers.host && pairing.credential(request);
+    if (!authorized || active) {
+      socket.end('HTTP/1.1 ' + (authorized ? '409 Conflict' : '403 Forbidden') + '\r\nConnection: close\r\n\r\n');
       return;
     }
     clients.handleUpgrade(request, socket, head, client => {
@@ -63,7 +77,7 @@ export async function startReceiver({ assets, emit, host = '0.0.0.0', port = 876
         clearInterval(timer);
         release();
         active = undefined;
-        emit('status', 'Waiting for browser');
+        if (!closing) emit('status', 'Waiting for browser');
       });
       client.on('message', (raw, binary) => {
         if (binary) return;
@@ -95,11 +109,20 @@ export async function startReceiver({ assets, emit, host = '0.0.0.0', port = 876
     server.once('error', reject);
     server.listen(port, host, resolve);
   });
-  const addresses = host === '0.0.0.0' ? receiverAddresses() : [host];
-  const urls = addresses.map(address => 'http://' + address + ':' + server.address().port + '/#live=' + token);
+  const addresses = host === '0.0.0.0'
+    ? [localName, ...receiverAddresses()].filter(Boolean) : [host];
+  const urls = [...new Set(addresses)].map(address => 'http://' + address + ':' + server.address().port + '/');
+  allowedHosts = new Set([...urls.map(url => new URL(url).host), '127.0.0.1:' + server.address().port, 'localhost:' + server.address().port]);
 
   return {
     urls,
+    approvePairing: pairing.approve,
+    async resetPairing() {
+      await pairing.reset();
+      release();
+      active?.terminate();
+      emit('status', 'Pairing reset. Waiting for browser');
+    },
     transport(position, tempo, playing) {
       if (!Number.isFinite(position) || !Number.isFinite(tempo) || tempo <= 0 ||
           (playing !== 0 && playing !== 1)) return;
@@ -110,11 +133,14 @@ export async function startReceiver({ assets, emit, host = '0.0.0.0', port = 876
       snapshot = { type: 'transport', position, tempo, playing: playing === 1, at: performance.now() };
       send(snapshot);
     },
-    close() {
+    async close() {
+      closing = true;
       release();
       active?.terminate();
       clients.close();
-      return new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+      const closed = new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+      server.closeIdleConnections();
+      await Promise.all([closed, pairing.close()]);
     },
   };
 }

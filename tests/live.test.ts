@@ -1,12 +1,30 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { WebSocket } from 'ws';
 import { receiverAddresses, startReceiver } from '../max/receiver.mjs';
 import { LiveTransport } from '../src/live-transport.ts';
 
-function session(url: URL, origin = url.origin) {
-  return new WebSocket('ws://' + url.host + '/live?key=' + url.hash.slice(6), { origin });
+function session(url: URL, cookie: string, origin = url.origin, autoPong = true) {
+  return new WebSocket('ws://' + url.host + '/live', { origin, headers: { Cookie: cookie }, autoPong });
+}
+type Receiver = Awaited<ReturnType<typeof startReceiver>>;
+const check = (url: URL, cookie: string) => fetch(new URL('/live/session', url), { headers: { Cookie: cookie } });
+const pair = (url: URL, ticket?: string, origin = url.origin) =>
+  fetch(new URL(ticket ? '/live/pair/' + ticket : '/live/pair', url), { method: 'POST', headers: { Origin: origin } });
+async function approve(receiver: Receiver, url: URL) {
+  const { state, ticket } = await (await pair(url)).json();
+  assert.equal(state, 'pending');
+  assert.equal((await (await pair(url, ticket)).json()).state, 'pending');
+  assert.equal(receiver.approvePairing(), true);
+  const response = await pair(url, ticket);
+  assert.equal((await response.json()).state, 'approved');
+  const cookie = response.headers.get('Set-Cookie')!;
+  assert.match(cookie, /Path=\/live; HttpOnly; SameSite=Strict/);
+  return cookie.split(';')[0];
 }
 const message = async (socket: WebSocket) => JSON.parse((await once(socket, 'message'))[0].toString());
 const send = (socket: WebSocket, note: number, part: string, velocity: number) =>
@@ -30,7 +48,7 @@ test('prefers local network links over VPN and self-assigned addresses', () => {
   }), ['192.168.0.12', '172.19.0.1', '10.50.60.210', '169.254.0.5']);
 });
 
-test('serves the instrument and accepts just one browser with the session key and origin', async t => {
+test('serves the instrument and accepts just one approved browser with the matching origin', async t => {
   const receiver = await startReceiver({
     assets: {
       '/': { type: 'text/html', body: 'Minichord' },
@@ -47,13 +65,68 @@ test('serves the instrument and accepts just one browser with the session key an
   assert.equal(icon.headers.get('Content-Type'), 'image/png');
   assert.deepEqual(Buffer.from(await icon.arrayBuffer()), Buffer.from('89504e470d0a1a0a', 'hex'));
   assert.equal((await fetch(new URL('/missing', url))).status, 404);
-  await assert.rejects(once(session(url, 'https://other.invalid'), 'open'), /403/);
-  const wrongKey = new URL(url);
-  wrongKey.hash = 'live=wrong';
-  await assert.rejects(once(session(wrongKey), 'open'), /403/);
-  const socket = session(url);
+  assert.equal(url.hash, '');
+  assert.equal((await pair(url, undefined, 'https://other.invalid')).status, 403);
+  assert.equal((await (await check(url, '')).json()).state, 'unpaired');
+  assert.equal(receiver.approvePairing(), false);
+  await assert.rejects(once(session(url, ''), 'open'), /403/);
+  const cookie = await approve(receiver, url);
+  await assert.rejects(once(session(url, cookie, 'https://other.invalid'), 'open'), /403/);
+  await assert.rejects(once(session(url, 'minichord_pair=' + 'f'.repeat(64)), 'open'), /403/);
+  assert.equal((await (await check(url, '')).json()).state, 'pairedElsewhere');
+  const socket = session(url, cookie);
   assert.deepEqual(await message(socket), { type: 'hello' });
-  await assert.rejects(once(session(url), 'open'), /409/);
+  assert.equal((await (await check(url, cookie)).json()).state, 'busy');
+  await assert.rejects(once(session(url, cookie), 'open'), /409/);
+});
+
+test('an unanswered pairing request expires and cannot be approved or claimed', async t => {
+  const events: unknown[][] = [];
+  const receiver = await startReceiver({ assets: {}, emit: (...event: unknown[]) => events.push(event),
+    host: '127.0.0.1', port: 0, pairingLifetime: 90 });
+  t.after(() => receiver.close());
+  const url = new URL(receiver.urls[0]);
+  const ticket = (await (await pair(url)).json()).ticket;
+  assert.equal((await (await pair(url)).json()).state, 'occupied');
+  await eventually(() => events.some(([, status]) => typeof status === 'string' && status.includes('expired')));
+  assert.equal(receiver.approvePairing(), false);
+  assert.equal((await (await pair(url, ticket)).json()).state, 'expired');
+  assert.equal((await (await check(url, '')).json()).state, 'unpaired');
+});
+
+test('approval survives a receiver restart and reset revokes it and releases held notes', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'minichord-pairing-test-'));
+  const pairingFile = join(directory, 'pairing');
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const notes: unknown[][] = [];
+  const options = { assets: {}, emit: (type: string, ...event: unknown[]) => {
+    if (type === 'note') notes.push(event);
+  }, host: '127.0.0.1', port: 0, pairingFile };
+  const initial = await startReceiver(options);
+  let credential: string;
+  try {
+    credential = await approve(initial, new URL(initial.urls[0]));
+    const stored = await readFile(pairingFile, 'utf8');
+    assert.match(stored, /^[a-f0-9]{64}\n$/);
+    assert.ok(!credential.includes(stored.trim()));
+  } finally {
+    await initial.close();
+  }
+  const receiver = await startReceiver(options);
+  t.after(() => receiver.close());
+  const url = new URL(receiver.urls[0]);
+  assert.equal((await (await check(url, credential)).json()).state, 'ready');
+  const socket = session(url, credential);
+  await message(socket);
+  send(socket, 62, 'chord', 90);
+  await eventually(() => notes.length === 1);
+  const closed = once(socket, 'close');
+  await receiver.resetPairing();
+  await closed;
+  assert.deepEqual(notes, [['chord', 62, 90], ['chord', 62, 0]]);
+  assert.equal((await (await check(url, credential)).json()).state, 'unpaired');
+  await assert.rejects(once(session(url, credential), 'open'), /403/);
+  assert.notEqual(await approve(receiver, url), credential);
 });
 
 test('routes notes per part and releases held notes on Live stop and on disconnect', async t => {
@@ -67,7 +140,8 @@ test('routes notes per part and releases held notes on Live stop and on disconne
   });
   t.after(() => receiver.close());
   const url = new URL(receiver.urls[0]);
-  let socket = session(url);
+  const credential = await approve(receiver, url);
+  let socket = session(url, credential);
   await message(socket);
 
   send(socket, 60, 'chord', 90);
@@ -94,7 +168,7 @@ test('routes notes per part and releases held notes on Live stop and on disconne
   await eventually(() => events.length === 6);
   assert.deepEqual(events.at(-1), ['chord', 62, 0]);
 
-  socket = session(url);
+  socket = session(url, credential);
   await message(socket);
   send(socket, 60, 'chord', 90);
   send(socket, 60, 'chord', 0);
@@ -115,8 +189,7 @@ test('unresponsive browser releases its notes', async t => {
   });
   t.after(() => receiver.close());
   const url = new URL(receiver.urls[0]);
-  const socket = new WebSocket('ws://' + url.host + '/live?key=' + url.hash.slice(6),
-    { origin: url.origin, autoPong: false });
+  const socket = session(url, await approve(receiver, url), url.origin, false);
   await message(socket);
   send(socket, 67, 'harp', 90);
   await once(socket, 'close');

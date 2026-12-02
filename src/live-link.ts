@@ -4,12 +4,15 @@ export function readLiveToken(hash: string): string | undefined {
   return sessionHash.exec(hash)?.[1];
 }
 
-export function parseLiveLink(value: string, origin?: string): URL | undefined {
+export function parseLiveLink(value: string): URL | undefined {
   try {
-    const url = new URL(value.trim());
+    const address = value.trim();
+    const shorthand = !address.includes('://');
+    const url = new URL(shorthand ? 'http://' + address : address);
     if (url.protocol !== 'http:' || url.username || url.password || url.search ||
-        !['/', '/index.html'].includes(url.pathname) || !readLiveToken(url.hash)) return;
-    if (origin ? url.origin !== origin : !isLocalAddress(url.hostname)) return;
+        !['/', '/index.html'].includes(url.pathname) || (url.hash && !readLiveToken(url.hash))) return;
+    if (!isLocalAddress(url.hostname)) return;
+    if (shorthand && !url.port) url.port = '8765';
     return url;
   } catch {
     return;
@@ -17,6 +20,7 @@ export function parseLiveLink(value: string, origin?: string): URL | undefined {
 }
 
 function isLocalAddress(host: string): boolean {
+  if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.local$/.test(host)) return true;
   const segments = host.split('.');
   if (segments.length !== 4 || segments.some(segment => !/^\d+$/.test(segment) || Number(segment) > 255)) return false;
   const [a, b] = segments.map(Number);

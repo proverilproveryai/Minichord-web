@@ -1,10 +1,9 @@
 import './style.css';
 import { mountInstrument } from './instrument-ui.ts';
 import { isLivePage } from './live-network.ts';
-import { currentLiveToken, mountLiveLinkForm } from './live-link-ui.ts';
+import { mountLiveLinkForm } from './live-link-ui.ts';
 
 const live = isLivePage();
-if (live) window.addEventListener('hashchange', () => location.reload());
 const standalone =
   window.matchMedia('(display-mode: standalone)').matches ||
   (navigator as Navigator & { standalone?: boolean }).standalone === true;
@@ -34,8 +33,7 @@ function showInstrument(): void {
   }
   entry.hidden = true;
   application.hidden = false;
-  if (live && !currentLiveToken()) instrument?.openConnection();
-  else instrument?.openChords();
+  instrument?.openChords();
 }
 
 function leaveInstrument(): void {
@@ -58,12 +56,13 @@ function requestFailed(): void {
   enter.focus();
 }
 
+if (!live) mountLiveLinkForm(document.querySelector<HTMLElement>('#launch-live')!);
+
 if (standalone && live) {
   showInstrument();
 } else if (standalone) {
   enter.textContent = 'Играть автономно';
   enter.addEventListener('click', showInstrument);
-  mountLiveLinkForm(document.querySelector<HTMLElement>('#launch-live')!);
 } else if (appleMobile) {
   enter.hidden = true;
   showMessage('В Chrome нажмите «Поделиться» рядом с адресной строкой, выберите «На экран “Домой”» и нажмите «Добавить». Затем запустите Minichord со значка.');

@@ -45,6 +45,14 @@ function stop() {
     }
 }
 
+function allow() {
+    if (!harp && state === 'running') outlet(0, 'allow');
+}
+
+function reset_pairing() {
+    if (!harp && state === 'running') outlet(0, 'reset_pairing');
+}
+
 function role(value) {
     var next = value === 1;
     if (harp === next) return;

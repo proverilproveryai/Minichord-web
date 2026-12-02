@@ -2,32 +2,17 @@ import { LiveTransport } from './live-transport.ts';
 import { MidiOutput, type MidiRoute } from './midi.ts';
 import { setupMidiRouting } from './midi-routing.ts';
 import type { TransportSource } from './transport.ts';
-import { rememberLiveToken } from './live-link-ui.ts';
+import { setupLiveSession } from './live-session.ts';
 
 export function isLivePage(): boolean {
   return document.querySelector('meta[name="minichord-live"][content="local"]') !== null;
 }
 
-export function showLiveSession(state: 'waiting' | 'connecting' | 'connected' | 'disconnected' | 'error'): void {
-  const status = document.querySelector<HTMLElement>('#live-session')!;
-  const labels = {
-    waiting: 'Ожидание ссылки Ableton Live',
-    connecting: 'Подключение к Ableton Live…',
-    connected: 'Подключено к Ableton Live',
-    disconnected: 'Связь с Ableton Live прервана',
-    error: 'Ошибка подключения к Ableton Live',
-  };
-  status.hidden = false;
-  status.dataset.state = state;
-  status.textContent = labels[state];
-}
-
 export function setupLiveNetwork(
-  token: string,
   silence: (keepArpsArmed?: boolean) => void,
   transportChanged: () => void,
+  showConnection: () => void,
 ): { midi: MidiOutput; transport: TransportSource } {
-  const button = document.querySelector<HTMLButtonElement>('#midi-enable')!;
   const status = document.querySelector('#midi-status')!;
   const monitor = document.querySelector<HTMLElement>('#clock-monitor')!;
   const state = document.querySelector('#clock-state')!;
@@ -86,14 +71,11 @@ export function setupLiveNetwork(
 
   function connect(): void {
     if (socket) return;
-    button.disabled = true;
     monitor.hidden = false;
-    showLiveSession('connecting');
-    status.textContent = '';
     clock = new LiveTransport();
     released = false;
     tick();
-    const connection = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/live?key=' + token);
+    const connection = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/live');
     socket = connection;
     const handshake = window.setTimeout(() => { if (!active) connection.close(); }, 4000);
 
@@ -105,9 +87,7 @@ export function setupLiveNetwork(
       switch (message?.type) {
         case 'hello':
           active = true;
-          showLiveSession('connected');
-          button.hidden = true;
-          rememberLiveToken(token);
+          session.connected();
           lastPing = -Infinity;
           applyRoutes();
           timer = window.setInterval(tick, 50);
@@ -137,25 +117,21 @@ export function setupLiveNetwork(
       silence();
       clock = new LiveTransport();
       tick();
-      showLiveSession(wasConnected ? 'disconnected' : 'error');
-      button.hidden = false;
-      button.disabled = false;
-      button.textContent = 'Переподключиться к Live';
-      status.textContent = wasConnected
-        ? 'Проверьте Wi-Fi. Если Max перезапускался, вставьте свежую ссылку.'
-        : 'Вставьте свежую ссылку из Max и закройте другие приложения Minichord, подключённые к Live.';
+      monitor.hidden = true;
+      session.disconnected(wasConnected);
     });
   }
 
-  button.textContent = 'Подключиться к Live';
   setupMidiRouting(value => {
     shared = value;
     applyRoutes();
   });
-  button.addEventListener('click', connect);
-  window.addEventListener('pagehide', () => socket?.close());
-  window.addEventListener('pageshow', event => { if (event.persisted) connect(); });
-  connect();
+  const session = setupLiveSession(connect, showConnection);
+  window.addEventListener('pagehide', () => {
+    session.pause();
+    socket?.close();
+  });
+  window.addEventListener('pageshow', event => { if (event.persisted) session.resume(); });
   return {
     midi,
     transport: {

@@ -19,6 +19,8 @@ function controller() {
     },
     start: () => {},
     stop: () => {},
+    allow: () => {},
+    reset_pairing: () => {},
     role: (_value: number) => {},
     ready: () => {},
     lifecycle: (_phase: string, _result: string) => {},
@@ -51,6 +53,23 @@ test('Start waits for the script to load and Stop permits a fresh session', () =
   max.lifecycle('terminated', 'success');
   max.start();
   assert.deepEqual(control.commands().at(-1), [0, 'script', 'start']);
+});
+
+test('pairing commands go only to a running server track', () => {
+  const { max, commands } = controller();
+  max.allow();
+  max.reset_pairing();
+  assert.deepEqual(commands(), []);
+  max.start();
+  max.ready();
+  max.server(1);
+  max.allow();
+  max.reset_pairing();
+  assert.deepEqual(commands().slice(-2), [[0, 'allow'], [0, 'reset_pairing']]);
+  max.role(1);
+  max.allow();
+  max.reset_pairing();
+  assert.deepEqual(commands().at(-1), [0, 'stop']);
 });
 
 test('harp never starts Node and an unresponsive startup reports failure', () => {

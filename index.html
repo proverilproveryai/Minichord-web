@@ -115,7 +115,6 @@
         <p id="live-session" class="live-session" role="status" hidden></p>
         <a id="back-to-standalone" class="primary" href="https://proverilproveryai.github.io/Minichord-web/" hidden>Играть автономно</a>
         <button type="button" id="back-to-launcher" hidden>Выбор режима</button>
-        <div id="local-live-link" hidden></div>
         <button type="button" id="midi-enable">Подключить MIDI</button>
         <div id="midi-mode" role="group" aria-labelledby="midi-mode-label" hidden>
           <span id="midi-mode-label">MIDI-маршрут</span>
@@ -136,7 +135,7 @@
         </div>
         <label id="clock-input" hidden>Вход Clock (монитор) <select id="clock-port"></select></label>
         <p id="midi-status" role="status"></p>
-        <p id="live-help" hidden>Для Ableton Live по Wi-Fi нажмите Start в Minichord Wi-Fi и откройте на планшете полный адрес из устройства.</p>
+        <p id="live-help" hidden>Для Ableton Live по Wi-Fi нажмите Start в Minichord Wi-Fi и откройте на планшете адрес из устройства.</p>
         <div id="clock-monitor" class="clock-monitor" hidden>
           <output id="clock-state" aria-live="off"></output>
           <progress id="clock-phase" aria-label="Позиция в доле" max="1" value="0"></progress>
@@ -161,8 +160,8 @@
     <div class="module-knobs" role="group" aria-label="Параметры модуля"></div>
   </template>
   <template id="live-link-template">
-    <form class="live-link" hidden>
-      <label>Ссылка из Ableton Live
+    <form class="live-link">
+      <label>Локальный адрес из Minichord Wi-Fi
         <input type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" required>
       </label>
       <button type="submit">Открыть Live</button>
