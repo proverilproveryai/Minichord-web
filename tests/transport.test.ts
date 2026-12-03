@@ -90,6 +90,25 @@ test('harmony changes rewrite a pending attack and keep the original note-off pi
   ]);
 });
 
+test('a timbre change only rebuilds a future arpeggio attack on the same beat', () => {
+  const { createArp, audio, events } = fixture();
+  const arp = createArp('upper');
+  arp.settings.gate = 95;
+  arp.setArmed(true);
+  const tick = (now: number) => tickArp(arp, { state: 'playing', bpm: 120, revision: 1, beat: now / 500 }, now, c);
+  tick(0);
+  tick(220);
+  arp.refreshPendingAudio(221);
+  tick(221);
+  assert.equal(audio[0].cancelled, false);
+  assert.equal(audio[1].cancelled, true);
+  assert.equal(audio[1].at, audio[2].at);
+  assert.equal(audio[1].note, audio[2].note);
+  assert.deepEqual(events.map(event => event.type), ['noteOn']);
+  tick(250);
+  assert.deepEqual(events.map(event => [event.type, event.note]), [['noteOn', 48], ['noteOff', 48], ['noteOn', 52]]);
+});
+
 test('Stop preserves the latch and swapping or losing transport cancels each window independently', () => {
   const { createArp, events, audio } = fixture();
   const upper = createArp('upper');

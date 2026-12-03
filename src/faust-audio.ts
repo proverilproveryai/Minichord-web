@@ -3,10 +3,13 @@ import type { FaustMonoAudioWorkletNode, FaustMonoScriptProcessorNode } from '@g
 export const FAUST_VOICES = 16;
 export const FAUST_BLOCK_SIZE = 512;
 
-const parameters = ['frequency', 'level', 'harp', 'fast', 'stamp', 'gate', 'cut'] as const;
-type Parameter = (typeof parameters)[number];
+const shared = ['frequency', 'level', 'stamp', 'gate', 'cut'] as const;
+const classic = [...shared, 'harp', 'fast', 'waveform', 'attackScale', 'decayScale', 'sustainScale', 'releaseScale'] as const;
+const guitar = [...shared, 'brightness', 'ring', 'damping', 'drive'] as const;
+type Parameter = (typeof classic)[number] | (typeof guitar)[number];
 export type VoiceParameters = Partial<Record<Parameter, number>>;
-const path = (parameter: Parameter, voice: number) => '/minichord/' + parameter + voice;
+type VoiceFactory = (context: AudioContext, outputs: readonly GainNode[]) => Promise<FaustVoiceControls[]>;
+const path = (name: string, parameter: Parameter, voice: number) => '/' + name + '/' + parameter + voice;
 
 export interface FaustVoiceControls {
   readonly blockDuration: number;
@@ -35,13 +38,15 @@ export class BlockParameterQueue {
   }
 }
 
-function scriptControls(node: FaustMonoScriptProcessorNode, sampleRate: number): FaustVoiceControls {
+function scriptControls(
+  node: FaustMonoScriptProcessorNode, sampleRate: number, name: string, parameters: readonly Parameter[],
+): FaustVoiceControls {
   const events = new BlockParameterQueue();
   const process = node.onaudioprocess!;
   const apply = ({ voice, values }: Write) => {
     for (const parameter of parameters) {
       const value = values[parameter];
-      if (value !== undefined) node.setParamValue(path(parameter, voice), value);
+      if (value !== undefined) node.setParamValue(path(name, parameter, voice), value);
     }
   };
   node.onaudioprocess = event => {
@@ -58,11 +63,13 @@ function scriptControls(node: FaustMonoScriptProcessorNode, sampleRate: number):
   };
 }
 
-function workletControls(node: FaustMonoAudioWorkletNode): FaustVoiceControls {
+function workletControls(
+  node: FaustMonoAudioWorkletNode, name: string, parameters: readonly Parameter[],
+): FaustVoiceControls {
   const voices = Array.from({ length: FAUST_VOICES }, (_, voice) =>
     Object.fromEntries(parameters.map(parameter => {
-      const control = node.parameters.get(path(parameter, voice));
-      if (!control) throw new Error('Missing Faust parameter ' + path(parameter, voice));
+      const control = node.parameters.get(path(name, parameter, voice));
+      if (!control) throw new Error('Missing Faust parameter ' + path(name, parameter, voice));
       return [parameter, control];
     })) as Record<Parameter, AudioParam>);
   return {
@@ -82,7 +89,7 @@ function workletControls(node: FaustMonoAudioWorkletNode): FaustVoiceControls {
   };
 }
 
-async function loadFaust(prefix: 'dsp' | 'effects') {
+async function loadFaust(prefix: 'dsp' | 'guitar' | 'effects') {
   const base = new URL('faust/', document.baseURI);
   const abort = new AbortController();
   async function load(name: string): Promise<Response> {
@@ -105,23 +112,41 @@ async function loadFaust(prefix: 'dsp' | 'effects') {
 export async function connectFaust(
   context: AudioContext, outputs: readonly GainNode[],
 ): Promise<FaustVoiceControls[]> {
-  const { generator, factory } = await loadFaust('dsp');
-  const controls: FaustVoiceControls[] = [];
-  // The first Worklet node registers the processor for this context.
-  for (const output of outputs) {
-    if (context.audioWorklet) {
-      const node = await generator.createNode(context, 'minichord', factory);
-      if (!node) throw new Error('Faust AudioWorklet initialization failed');
-      controls.push(workletControls(node));
-      node.connect(output);
-    } else {
-      const node = await generator.createNode(context, 'minichord', factory, true, FAUST_BLOCK_SIZE);
-      if (!node) throw new Error('Faust ScriptProcessor initialization failed');
-      controls.push(scriptControls(node, context.sampleRate));
-      node.connect(output);
+  return (await loadVoiceFactory('dsp'))(context, outputs);
+}
+
+export async function loadVoiceFactory(model: 'dsp' | 'guitar'): Promise<VoiceFactory> {
+  const { generator, factory } = await loadFaust(model);
+  const name = model === 'guitar' ? 'webchordus-guitar' : 'minichord';
+  const parameters = model === 'guitar' ? guitar : classic;
+  return async (context, outputs) => {
+    const nodes: (FaustMonoAudioWorkletNode | FaustMonoScriptProcessorNode)[] = [];
+    try {
+      const controls: FaustVoiceControls[] = [];
+      // The first Worklet node registers the processor for this context.
+      for (const output of outputs) {
+        if (context.audioWorklet) {
+          const node = await generator.createNode(context, name, factory);
+          if (!node) throw new Error('Faust AudioWorklet initialization failed');
+          nodes.push(node);
+          controls.push(workletControls(node, name, parameters));
+        } else {
+          const node = await generator.createNode(context, name, factory, true, FAUST_BLOCK_SIZE);
+          if (!node) throw new Error('Faust ScriptProcessor initialization failed');
+          nodes.push(node);
+          controls.push(scriptControls(node, context.sampleRate, name, parameters));
+        }
+        nodes.at(-1)!.connect(output);
+      }
+      return controls;
+    } catch (error) {
+      for (const node of nodes) {
+        node.disconnect();
+        node.destroy();
+      }
+      throw error;
     }
-  }
-  return controls;
+  };
 }
 
 export async function createFaustEffects(context: AudioContext) {

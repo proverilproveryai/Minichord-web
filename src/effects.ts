@@ -1,9 +1,8 @@
 import { createFaustEffects } from './faust-audio.ts';
-import type { SynthSlot } from './audio.ts';
+import { SYNTH_SLOTS, type SynthSlot } from './synth-patch.ts';
 
 export const EFFECTS = ['delay', 'reverb'] as const;
 export type Effect = (typeof EFFECTS)[number];
-const SLOTS = ['A', 'B'] as const;
 const returnLevel = 0.6;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -63,7 +62,7 @@ export class EffectsBus {
       stereo.channelCount = 2;
       stereo.channelCountMode = 'explicit';
       const splitter = context.createChannelSplitter(2);
-      for (const slot of SLOTS) {
+      for (const slot of SYNTH_SLOTS) {
         const send = sends[effect][slot];
         send.gain.value = this.levels[effect][slot];
         slots[slot].connect(send);
@@ -83,7 +82,7 @@ export class EffectsBus {
     this.write('delayTime', delaySeconds(this.division, this.tempo));
     this.write('feedback', this.feedback);
     this.write('tail', this.tail);
-    if (EFFECTS.some(effect => SLOTS.some(slot => this.levels[effect][slot] > 0))) this.start();
+    if (EFFECTS.some(effect => SYNTH_SLOTS.some(slot => this.levels[effect][slot] > 0))) this.start();
   }
 
   resetGraph(): void {

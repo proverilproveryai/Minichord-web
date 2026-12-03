@@ -274,8 +274,16 @@ a:focus-visible { outline: 2px solid #fff2e2; outline-offset: 2px; }
 .mode-control { width: min(100%, 16rem); }
 .segments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
 .segments button { padding: .35rem .5rem; }
-.preset { margin: 0; font-size: .875rem; color: var(--muted); }
-.preset strong { color: #fff2e2; }
+.synth-editor, .synth-parameters { display: grid; gap: .55rem; }
+.synth-parameters {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  padding-block-start: .55rem;
+  border-block-start: 1px solid var(--border);
+}
+.synth-parameter-name { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem .55rem; }
+.synth-parameter-name output { color: var(--muted); font-variant-numeric: tabular-nums; }
+.synth-status { margin: 0; font-size: .875rem; }
+.synth-status:empty { display: none; }
 input[type="range"] { accent-color: var(--accent); width: 100%; min-height: 1.55rem; margin: 0; }
 .module-knobs {
   display: grid;

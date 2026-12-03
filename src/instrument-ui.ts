@@ -1,5 +1,7 @@
 import { MODES, PLAYING_WINDOWS, SharedHarmony, nameOfPitch, type NoteEvent, type ScaleMode } from './instrument.ts';
-import { Synth, type SynthSlot } from './audio.ts';
+import { Synth } from './audio.ts';
+import { SYNTH_SLOTS, type SynthSlot } from './synth-patch.ts';
+import { mountSynthEditor } from './synth-ui.ts';
 import type { Effect } from './effects.ts';
 import { setupMidiPanel } from './midi-panel.ts';
 import { mountPlayingWindow } from './performance-ui.ts';
@@ -130,13 +132,19 @@ export function mountInstrument(suspendOnBlur: boolean): {
   const activeChoice = (group: HTMLElement) =>
     group.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.dataset.value;
 
+  function refreshArpSound(): void {
+    const now = performance.now();
+    arp.refreshPendingAudio(now);
+    runArps(now);
+  }
+
   function applySynthRoutes(): void {
     const split = activeChoice(synthMode) === 'two';
     element('synth-B-settings').hidden = !split;
     for (const slot of PLAYING_WINDOWS) {
       windowTargets[slot].hidden = !split;
       const target = split && activeChoice(windowTargets[slot]) === 'B' ? 'B' : 'A';
-      synth.setRoute(slot, target);
+      if (synth.setRoute(slot, target) && slot === 'upper') refreshArpSound();
     }
   }
   for (const group of [synthMode, windowTargets.upper, windowTargets.lower]) {
@@ -152,9 +160,12 @@ export function mountInstrument(suspendOnBlur: boolean): {
     const slider = element<HTMLInputElement>(slot + '-volume');
     slider.addEventListener('input', () => synth.setVolume(slot, slider.valueAsNumber / 100));
   }
-  for (const slot of ['A', 'B'] as const) {
+  for (const slot of SYNTH_SLOTS) {
     const slider = element<HTMLInputElement>('synth-' + slot + '-volume');
     slider.addEventListener('input', () => synth.setOutputLevel(slot, slider.valueAsNumber / 100));
+    mountSynthEditor(element('synth-' + slot + '-editor'), synth, slot, () => {
+      if (synth.getRoute('upper') === slot) refreshArpSound();
+    });
   }
   for (const slider of document.querySelectorAll<HTMLInputElement>('input[data-fx][data-slot]')) {
     slider.addEventListener('input', () =>

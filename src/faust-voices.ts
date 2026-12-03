@@ -1,5 +1,6 @@
 import { DEFAULT_VELOCITY, type NoteEvent } from './instrument.ts';
 import { FAUST_VOICES, type FaustVoiceControls } from './faust-audio.ts';
+import type { VoiceShape } from './synth-patch.ts';
 
 type NoteOn = Extract<NoteEvent, { type: 'noteOn' }>;
 const FADE_SECONDS = 0.005;
@@ -10,7 +11,7 @@ type Voice = {
   releaseAt: number;
   freeAt: number;
   minDuration: number;
-  fast: boolean;
+  tail: number;
 };
 
 export class FaustVoiceBank {
@@ -24,23 +25,31 @@ export class FaustVoiceBank {
     this.controls = controls;
   }
 
-  play(events: readonly NoteEvent[], now: number, delay: number): void {
+  play(events: readonly NoteEvent[], now: number, delay: number, shape?: VoiceShape): void {
     for (const event of events) {
       if (event.type === 'noteOn') {
-        const current = this.held.get(event.voice);
-        if (current) this.cancel(current, now);
-        this.held.set(event.voice, this.start(event, now, now + delay, false));
+        this.attack(event, now, delay, shape);
       } else {
-        const voice = this.held.get(event.voice);
-        if (!voice) continue;
-        this.held.delete(event.voice);
-        this.release(voice, now);
+        this.releaseHeld(event.voice, now);
       }
     }
   }
 
-  schedule(event: NoteOn, now: number, at: number, until: number): (at: number) => void {
-    const voice = this.start(event, now, at, true);
+  attack(event: NoteOn, now: number, delay: number, shape?: VoiceShape): void {
+    const current = this.held.get(event.voice);
+    if (current) this.cancel(current, now);
+    this.held.set(event.voice, this.start(event, now, now + delay, false, shape));
+  }
+
+  releaseHeld(id: string, now: number): void {
+    const voice = this.held.get(id);
+    if (!voice) return;
+    this.held.delete(id);
+    this.release(voice, now);
+  }
+
+  schedule(event: NoteOn, now: number, at: number, until: number, shape?: VoiceShape): (at: number) => void {
+    const voice = this.start(event, now, at, true, shape);
     this.release(voice, until);
     return cancelledAt => this.cancel(voice, cancelledAt);
   }
@@ -51,7 +60,7 @@ export class FaustVoiceBank {
     }
   }
 
-  private start(event: NoteOn, now: number, at: number, fast: boolean): Voice {
+  private start(event: NoteOn, now: number, at: number, fast: boolean, shape?: VoiceShape): Voice {
     const index = this.chooseSlot(now, at);
     const previous = this.slots[index];
     if (previous) this.cancel(previous, now);
@@ -59,14 +68,16 @@ export class FaustVoiceBank {
     const harp = event.timbre === 'harp';
     this.stamp = (this.stamp % 1048575) + 1;
     const voice = {
-      index, id: event.voice, startedAt, releaseAt: Infinity, freeAt: Infinity, fast,
-      minDuration: fast ? 0 : harp ? 0.024 : 0.035,
+      index, id: event.voice, startedAt, releaseAt: Infinity, freeAt: Infinity,
+      minDuration: shape?.minimum ?? (fast ? 0 : harp ? 0.024 : 0.035),
+      tail: shape?.tail ?? (fast ? 0.05 : 0.16),
     };
     this.slots[index] = voice;
     this.controls.write(index, {
       frequency: 440 * 2 ** ((event.note - 69) / 12),
       level: event.velocity / DEFAULT_VELOCITY,
       harp: Number(harp), fast: Number(fast), stamp: this.stamp, gate: 1, cut: 0,
+      ...shape?.parameters,
     }, startedAt);
     return voice;
   }
@@ -74,7 +85,7 @@ export class FaustVoiceBank {
   private release(voice: Voice, requested: number): void {
     const minDuration = Math.max(voice.minDuration, this.controls.blockDuration);
     voice.releaseAt = Math.max(requested, voice.startedAt + minDuration);
-    const tailEnd = voice.releaseAt + (voice.fast ? 0.05 : 0.16);
+    const tailEnd = voice.releaseAt + voice.tail;
     voice.freeAt = tailEnd + FADE_SECONDS + this.controls.blockDuration;
     this.controls.write(voice.index, { gate: 0 }, voice.releaseAt);
     this.controls.write(voice.index, { cut: 1 }, tailEnd);

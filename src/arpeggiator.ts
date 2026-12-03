@@ -74,6 +74,10 @@ export class Arpeggiator {
     if (!enabled) this.stop();
   }
 
+  refreshPendingAudio(now: number): void {
+    if (this.pending && this.pending.at > now) this.cancelPending();
+  }
+
   stop(): void {
     this.cancelPending();
     if (this.active) {
