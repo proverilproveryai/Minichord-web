@@ -57,11 +57,12 @@ test('reports an occupied name without announcing an address', async t => {
 
 test('updates the address after an IP change and stops the current publication', async t => {
   let addresses = ['192.168.3.7', '10.10.0.1'];
+  let lanAddress: string | undefined = '192.168.3.7';
   const events = new EventEmitter();
   const started: string[] = [];
   const stopped: string[] = [];
   const snapshots: unknown[][] = [];
-  const close = watchLocalAddress(() => addresses, (addresses, state) => {
+  const close = watchLocalAddress(() => ({ addresses, lanAddress }), (addresses, state) => {
     snapshots.push([addresses, state]);
     events.emit(state);
   }, (address, report) => {
@@ -72,12 +73,22 @@ test('updates the address after an IP change and stops the current publication',
   t.after(close);
   await once(events, 'ready');
   addresses = ['192.168.3.9'];
+  lanAddress = '192.168.3.9';
   await once(events, 'ready');
   assert.deepEqual(started, ['192.168.3.7', '192.168.3.9']);
   assert.deepEqual(stopped, ['192.168.3.7']);
   assert.deepEqual(snapshots.at(-1), [['192.168.3.9'], 'ready']);
+  addresses = ['10.10.0.1'];
+  lanAddress = undefined;
+  await once(events, 'virtualOnly');
+  assert.deepEqual(snapshots.at(-1), [['10.10.0.1'], 'virtualOnly']);
+  assert.deepEqual(stopped, started);
+  addresses = ['10.10.0.1', '192.168.3.10'];
+  lanAddress = '192.168.3.10';
+  await once(events, 'ready');
+  assert.equal(started.at(-1), '192.168.3.10');
   await close();
-  addresses = ['192.168.3.10'];
+  lanAddress = '192.168.3.11';
   await sleep(20);
   assert.deepEqual(stopped, started);
 });

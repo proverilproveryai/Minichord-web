@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { WebSocket } from 'ws';
-import { receiverAddresses, startReceiver } from '../max/receiver.mjs';
+import { receiverNetwork, startReceiver } from '../max/receiver.mjs';
 import { LiveTransport } from '../src/live-transport.ts';
 
 function session(url: URL, cookie: string, origin = url.origin, autoPong = true) {
@@ -37,15 +37,27 @@ const eventually = async (condition: () => boolean) => {
   assert.ok(condition(), 'Timed out waiting for the receiver');
 };
 
-test('prefers local network links over VPN and self-assigned addresses', () => {
+test('advertises Wi-Fi over macOS virtual interfaces and keeps their IPs as fallbacks', () => {
   const ipv4 = (address: string, internal = false) => ({ address, family: 'IPv4', internal });
-  assert.deepEqual(receiverAddresses({
+  const virtual = {
+    feth3099: [ipv4('10.50.60.205')],
+    utun8: [ipv4('198.18.0.1')],
     'throne-tun': [ipv4('172.19.0.1')],
     'ZeroTier One': [ipv4('10.50.60.210')],
+  };
+  assert.deepEqual(receiverNetwork({
+    ...virtual,
     'Ethernet': [ipv4('169.254.0.5')],
-    'Wi-Fi': [ipv4('192.168.0.12'), ipv4('192.168.0.12')],
+    en0: [ipv4('10.180.81.101'), ipv4('10.180.81.101')],
     'Loopback': [ipv4('127.0.0.1', true)],
-  }), ['192.168.0.12', '172.19.0.1', '10.50.60.210', '169.254.0.5']);
+  }), {
+    addresses: ['10.180.81.101', '169.254.0.5', '10.50.60.205', '198.18.0.1', '172.19.0.1', '10.50.60.210'],
+    lanAddress: '10.180.81.101',
+  });
+  assert.deepEqual(receiverNetwork(virtual), {
+    addresses: ['10.50.60.205', '198.18.0.1', '172.19.0.1', '10.50.60.210'],
+    lanAddress: undefined,
+  });
 });
 
 test('serves the instrument and accepts just one approved browser with the matching origin', async t => {

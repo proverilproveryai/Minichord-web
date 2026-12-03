@@ -5,13 +5,18 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { createPairing } from './pairing.mjs';
 import { localHostname, watchLocalAddress } from './local-address.mjs';
 
-export function receiverAddresses(interfaces = networkInterfaces()) {
-  const virtual = /vpn|wireguard|tailscale|zerotier|virtual|hyper-v|vethernet|vmware|vbox|docker|wsl|(?:^|[-_ ])(?:wintun|tun|tap)\d*(?:$|[-_ ])/i;
-  const candidates = Object.entries(interfaces).flatMap(([name, entries]) =>
-    (entries ?? []).filter(entry => entry.family === 'IPv4' && !entry.internal)
-      .map(({ address }) => ({ address, priority: address.startsWith('169.254.') ? 2 : Number(virtual.test(name)) })));
+export function receiverNetwork(interfaces = networkInterfaces()) {
+  const virtual = /vpn|wireguard|tailscale|zerotier|virtual|hyper-v|vethernet|vmware|vbox|docker|wsl|^(?:feth|utun)\d+$|(?:^|[-_ ])(?:wintun|tun|tap)\d*(?:$|[-_ ])/i;
+  const candidates = Object.entries(interfaces).flatMap(([name, entries]) => {
+    const tunnel = virtual.test(name);
+    return (entries ?? []).filter(entry => entry.family === 'IPv4' && !entry.internal)
+      .map(({ address }) => ({ address, tunnel, priority: (tunnel ? 2 : 0) + Number(address.startsWith('169.254.')) }));
+  });
   candidates.sort((a, b) => a.priority - b.priority);
-  return [...new Set(candidates.map(({ address }) => address))];
+  return {
+    addresses: [...new Set(candidates.map(({ address }) => address))],
+    lanAddress: candidates.find(candidate => !candidate.tunnel)?.address,
+  };
 }
 
 export async function startReceiver({
@@ -111,12 +116,12 @@ export async function startReceiver({
     server.listen(port, host, resolve);
   });
   const boundPort = server.address().port;
-  const addresses = () => host === '0.0.0.0' ? receiverAddresses() : [host];
   const labels = {
     publishing: 'Publishing webchordus.local…',
     ready: 'webchordus.local is ready. IP addresses are fallbacks.',
     conflict: 'webchordus.local is already in use. Open an IP address below.',
     unavailable: 'Could not publish webchordus.local. Open an IP address below.',
+    virtualOnly: 'No Wi-Fi or Ethernet for webchordus.local. Use an IP below.',
     offline: 'No LAN IPv4 address. Connect to Wi-Fi or Ethernet.',
   };
   let urls;
@@ -132,8 +137,8 @@ export async function startReceiver({
   }
 
   let stopAdvertising;
-  if (advertise && host === '0.0.0.0') stopAdvertising = watchLocalAddress(addresses, updateAddresses);
-  else updateAddresses(addresses());
+  if (advertise && host === '0.0.0.0') stopAdvertising = watchLocalAddress(receiverNetwork, updateAddresses);
+  else updateAddresses(host === '0.0.0.0' ? receiverNetwork().addresses : [host]);
 
   return {
     get urls() { return urls; },

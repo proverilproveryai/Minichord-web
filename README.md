@@ -36,7 +36,7 @@
 
 Для записи нот на другой дорожке выберите исходную дорожку и **Post FX** в **MIDI From**. Внутренние дорожки Live используют MIDI-канал 1. [Маршрутизация Live](https://www.ableton.com/en/live-manual/12/routing-and-i-o/) · [MIDI-каналы Live](https://help.ableton.com/hc/en-us/articles/360010389480-Using-MIDI-CC-in-Live)
 
-Max публикует `webchordus.local` по mDNS на macOS и Windows. В одной сети это имя доступно одному компьютеру. Если имя занято или сеть фильтрует multicast, используйте IP-адрес, показанный в Max. Проверьте доступ к TCP-порту `8765` и UDP-порту `5353` в локальной сети. Для перехода на новый адрес, смены iPad или восстановления после очистки браузера нажмите **Reset pairing** при запущенном сервере и подтвердите новую привязку. [Max Console](https://docs.cycling74.com/userguide/max_console/)
+Max публикует `webchordus.local` по mDNS через Wi-Fi или Ethernet на macOS и Windows. VPN и виртуальные адаптеры отображаются в списке запасных IP. В одной сети имя доступно одному компьютеру. Если имя занято или сеть фильтрует multicast, используйте IP-адрес, показанный в Max. Проверьте доступ к TCP-порту `8765` и UDP-порту `5353` в локальной сети. Для перехода на новый адрес, смены iPad или восстановления после очистки браузера нажмите **Reset pairing** при запущенном сервере и подтвердите новую привязку. [Max Console](https://docs.cycling74.com/userguide/max_console/)
 
 ## Подключить Web MIDI
 

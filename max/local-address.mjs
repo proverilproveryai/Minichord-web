@@ -111,8 +111,9 @@ export function publishLocalAddress(address, report, makeSocket = createSocket) 
   return close;
 }
 
-export function watchLocalAddress(getAddresses, report, publish = publishLocalAddress, interval = 2000) {
+export function watchLocalAddress(getNetwork, report, publish = publishLocalAddress, interval = 2000) {
   let addresses = [];
+  let lanAddress;
   let stopPublishing;
   let state;
   let revision = 0;
@@ -124,12 +125,13 @@ export function watchLocalAddress(getAddresses, report, publish = publishLocalAd
   }
 
   function refresh() {
-    const next = getAddresses();
-    const previous = addresses[0];
-    const changed = !state || addresses.join(',') !== next.join(',');
+    const { addresses: next, lanAddress: nextLanAddress } = getNetwork();
+    const previous = lanAddress;
+    const changed = !state || previous !== nextLanAddress || addresses.join(',') !== next.join(',');
     if (!changed) return;
     addresses = next;
-    if (state && previous === next[0]) {
+    lanAddress = nextLanAddress;
+    if (state && previous === lanAddress && lanAddress) {
       snapshot();
       return;
     }
@@ -138,12 +140,12 @@ export function watchLocalAddress(getAddresses, report, publish = publishLocalAd
       stopping = stopPublishing();
       stopPublishing = undefined;
     }
-    state = next.length ? 'publishing' : 'offline';
+    state = lanAddress ? 'publishing' : next.length ? 'virtualOnly' : 'offline';
     snapshot();
-    if (!next.length) return;
+    if (!nextLanAddress) return;
     void stopping.then(() => {
       if (closed || current !== revision) return;
-      stopPublishing = publish(next[0], result => {
+      stopPublishing = publish(nextLanAddress, result => {
         if (closed || current !== revision) return;
         state = result;
         snapshot();
