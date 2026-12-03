@@ -165,7 +165,7 @@ export async function startReceiver({
       active?.terminate();
       clients.close();
       const closed = new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-      server.closeIdleConnections();
+      server.closeAllConnections();
       await Promise.all([closed, pairing.close(), stopAdvertising?.()]);
     },
   };

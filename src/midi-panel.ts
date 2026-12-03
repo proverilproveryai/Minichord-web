@@ -2,6 +2,7 @@ import { MidiClock } from './clock.ts';
 import { MidiOutput, type MidiRoute } from './midi.ts';
 import { PLAYING_WINDOWS, type PlayingWindow } from './instrument.ts';
 import { isLivePage, setupLiveNetwork } from './live-network.ts';
+import type { LiveSessionChanged } from './live-session.ts';
 import { setupMidiRouting } from './midi-routing.ts';
 import type { TransportSource } from './transport.ts';
 import { setupInternalTransport } from './internal-clock-ui.ts';
@@ -16,13 +17,13 @@ const selected = <P extends MIDIPort>(ports: ReadonlyMap<string, P> | undefined,
 export function setupMidiPanel(
   silence: (keepArpsArmed?: boolean) => void,
   transportChanged: (now?: number) => void,
-  showConnection: () => void,
+  sessionChanged: LiveSessionChanged,
 ): { midi: MidiOutput; transport: TransportSource } {
   const button = get<HTMLButtonElement>('midi-enable');
   const status = get('midi-status');
   if (isLivePage()) {
     get('back-to-standalone').hidden = new URLSearchParams(location.search).get('from') !== 'pages';
-    return setupLiveNetwork(silence, transportChanged, showConnection);
+    return setupLiveNetwork(silence, transportChanged, sessionChanged);
   }
   const transport = setupInternalTransport(transportChanged);
   get('live-help').hidden = false;

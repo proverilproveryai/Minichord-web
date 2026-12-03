@@ -32,7 +32,7 @@ function showInstrument(): void {
   }
   entry.hidden = true;
   application.hidden = false;
-  instrument?.openChords();
+  if (!live) instrument?.openChords();
 }
 
 function leaveInstrument(): void {
@@ -55,7 +55,10 @@ function requestFailed(): void {
   enter.focus();
 }
 
-if (!live) document.querySelector<HTMLElement>('#download-live')!.hidden = false;
+if (!live) {
+  document.querySelector<HTMLElement>('#pages-welcome')!.hidden = false;
+  document.querySelector<HTMLElement>('#download-live')!.hidden = false;
+}
 
 if (standalone && live) {
   showInstrument();
@@ -64,7 +67,8 @@ if (standalone && live) {
   enter.addEventListener('click', showInstrument);
 } else if (appleMobile) {
   enter.hidden = true;
-  showMessage('В Chrome нажмите «Поделиться» рядом с адресной строкой, выберите «На экран “Домой”» и нажмите «Добавить». Затем запустите webchordus со значка.');
+  const name = live ? 'webchordus Live' : 'webchordus';
+  showMessage('В Chrome нажмите «Поделиться» рядом с адресной строкой, выберите «На экран “Домой”» и нажмите «Добавить». Затем запустите ' + name + ' со значка.');
 } else if (!document.fullscreenEnabled || typeof target.requestFullscreen !== 'function') {
   enter.hidden = true;
   showMessage('В этом браузере для страницы недоступен полноэкранный режим.');

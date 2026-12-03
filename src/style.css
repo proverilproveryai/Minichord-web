@@ -67,6 +67,9 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
 }
 .entry h1 { margin: 0; font-size: clamp(1.7rem, 6vw, 2.5rem); letter-spacing: -.045em; }
 .entry p { margin: 0; color: var(--muted); }
+.welcome-copy, .download-editions { display: grid; gap: .7rem; }
+.download-editions { text-align: start; }
+.download-editions strong { color: #fff2e2; }
 a { color: var(--accent); }
 a:focus-visible { outline: 2px solid #fff2e2; outline-offset: 2px; }
 .downloads ol, #live-help ol { padding-inline-start: 1.4rem; text-align: start; }
@@ -83,6 +86,24 @@ a:focus-visible { outline: 2px solid #fff2e2; outline-offset: 2px; }
 .live-session { padding: .6rem .8rem; border-radius: .6rem; border: 1px solid var(--border); font-weight: 650; }
 .live-session[data-state="connected"] { color: #b7e7c2; background: #27382f; border-color: #537662; }
 .live-session:is([data-state="disconnected"], [data-state="error"]) { color: var(--accent); }
+[data-performance] .instrument[data-awaiting-live] {
+  width: min(100%, 30rem);
+  block-size: auto;
+  max-block-size: 100%;
+  grid-template-rows: minmax(0, 1fr);
+}
+[data-awaiting-live] :is(.masthead, .sections, #lower-window, #midi-mode) { display: none; }
+[data-awaiting-live] #panel-connection { padding: clamp(1rem, 5vw, 2.25rem); }
+[data-awaiting-live] #midi-enable:enabled { color: #251a23; background: var(--accent); font-weight: 700; }
+.live-start-guide h1 { margin: 0 0 .45rem; font-size: clamp(1.5rem, 5vw, 2rem); }
+.live-start-guide p { margin: 0; color: var(--muted); }
+#live-warning {
+  grid-column: 1 / -1;
+  padding: .3rem .6rem;
+  color: var(--accent);
+  font-size: .85rem;
+  text-align: start;
+}
 .masthead, .settings, .sections { padding: .8rem clamp(.75rem, 3vw, 2rem); }
 .masthead, .display { align-items: center; gap: .5rem; }
 .display { display: flex; }

@@ -14,9 +14,13 @@
 <body>
   <main class="entry" id="entry">
     <h1>webchordus</h1>
+    <div class="welcome-copy" id="pages-welcome" hidden>
+      <p>Играйте аккорды, арфу и арпеджио со встроенным звуком.</p>
+      <p>На iPhone и iPad добавьте страницу на экран «Домой». Запуск со значка открывает игровой интерфейс на весь экран, без адресной строки Chrome.</p>
+    </div>
     <button type="button" class="primary" id="enter-fullscreen">Развернуть на весь экран</button>
     <p id="fullscreen-status" role="status" hidden></p>
-    <a id="download-live" href="%BASE_URL%downloads/" hidden>Загрузки для Ableton Live</a>
+    <a id="download-live" href="%BASE_URL%downloads/" hidden>Скачать .amxd и настроить Ableton Live</a>
   </main>
   <div id="module-menu-layer"></div>
 
@@ -40,6 +44,7 @@
             </div>
           </div>
         </div>
+        <button type="button" id="live-warning" hidden></button>
       </header>
       <div class="sections" role="tablist" aria-label="Разделы инструмента">
         <button type="button" id="tab-chords" role="tab" aria-controls="panel-chords" aria-selected="true">Аккорды</button>
@@ -114,6 +119,10 @@
         </fieldset>
       </section>
       <section id="panel-connection" class="settings midi" role="tabpanel" aria-labelledby="tab-connection" hidden>
+        <div class="live-start-guide" id="live-start-guide" hidden>
+          <h1>webchordus Live</h1>
+          <p>Для начала игры подключитесь к Ableton Live. В устройстве webchordus Wi-Fi выберите <strong>Chords / Server</strong> и нажмите <strong>Start</strong>.</p>
+        </div>
         <p id="live-session" class="live-session" role="status" hidden></p>
         <a id="back-to-standalone" class="primary" href="https://proverilproveryai.github.io/webchordus/" hidden>Играть автономно</a>
         <button type="button" id="back-to-launcher" hidden>Выбор режима</button>

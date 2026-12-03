@@ -2,7 +2,7 @@ import { LiveTransport } from './live-transport.ts';
 import { MidiOutput, type MidiRoute } from './midi.ts';
 import { setupMidiRouting } from './midi-routing.ts';
 import type { TransportSource } from './transport.ts';
-import { setupLiveSession } from './live-session.ts';
+import { setupLiveSession, type LiveSessionChanged } from './live-session.ts';
 
 export function isLivePage(): boolean {
   return document.querySelector('meta[name="webchordus-live"][content="local"]') !== null;
@@ -11,7 +11,7 @@ export function isLivePage(): boolean {
 export function setupLiveNetwork(
   silence: (keepArpsArmed?: boolean) => void,
   transportChanged: () => void,
-  showConnection: () => void,
+  sessionChanged: LiveSessionChanged,
 ): { midi: MidiOutput; transport: TransportSource } {
   const status = document.querySelector('#midi-status')!;
   const monitor = document.querySelector<HTMLElement>('#clock-monitor')!;
@@ -71,7 +71,6 @@ export function setupLiveNetwork(
 
   function connect(): void {
     if (socket) return;
-    monitor.hidden = false;
     clock = new LiveTransport();
     released = false;
     tick();
@@ -87,6 +86,7 @@ export function setupLiveNetwork(
       switch (message?.type) {
         case 'hello':
           active = true;
+          monitor.hidden = false;
           session.connected();
           lastPing = -Infinity;
           applyRoutes();
@@ -114,8 +114,8 @@ export function setupLiveNetwork(
       socket = undefined;
       active = false;
       midi.setRoutes({});
-      silence();
       clock = new LiveTransport();
+      silence();
       tick();
       monitor.hidden = true;
       session.disconnected(wasConnected);
@@ -126,7 +126,7 @@ export function setupLiveNetwork(
     shared = value;
     applyRoutes();
   });
-  const session = setupLiveSession(connect, showConnection);
+  const session = setupLiveSession(connect, sessionChanged);
   window.addEventListener('pagehide', () => {
     session.pause();
     socket?.close();

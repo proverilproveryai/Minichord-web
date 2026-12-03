@@ -8,8 +8,9 @@ const labels = {
 };
 
 type SessionState = keyof typeof labels;
+export type LiveSessionChanged = (state: SessionState, label: string) => void;
 
-export function setupLiveSession(openSocket: () => void, showConnection: () => void) {
+export function setupLiveSession(openSocket: () => void, sessionChanged: LiveSessionChanged) {
   const button = document.querySelector<HTMLButtonElement>('#midi-enable')!;
   const indicator = document.querySelector<HTMLElement>('#live-session')!;
   const details = document.querySelector<HTMLElement>('#midi-status')!;
@@ -17,7 +18,6 @@ export function setupLiveSession(openSocket: () => void, showConnection: () => v
   let timer: number | undefined;
   let request: AbortController | undefined;
   let suspended = false;
-  let opening = true;
 
   function display(state: SessionState, hint: string, action?: string): void {
     indicator.hidden = false;
@@ -26,6 +26,7 @@ export function setupLiveSession(openSocket: () => void, showConnection: () => v
     details.textContent = hint;
     button.hidden = !action;
     if (action) button.textContent = action;
+    sessionChanged(state, labels[state]);
   }
 
   type Action = 'check' | 'pair' | 'poll';
@@ -54,8 +55,6 @@ export function setupLiveSession(openSocket: () => void, showConnection: () => v
       if (!response.ok) throw new Error('Live session unavailable');
       const result = await response.json();
       if (suspended || request !== controller) return;
-      if (opening && result.state !== 'ready') showConnection();
-      opening = false;
       switch (result.state) {
         case 'ready':
         case 'approved':
@@ -71,7 +70,9 @@ export function setupLiveSession(openSocket: () => void, showConnection: () => v
         case 'unpaired':
         case 'expired':
           ticket = undefined;
-          display('waiting', result.state === 'expired' ? 'Время подтверждения истекло. Попробуйте ещё раз.' : '', 'Подключить');
+          display('waiting', result.state === 'expired'
+            ? 'Время подтверждения истекло. Попробуйте ещё раз.'
+            : 'Нажмите «Подключить», затем подтвердите запрос кнопкой Allow в Max.', 'Подключить');
           break;
         case 'occupied':
           display('pending', 'Другой запрос уже ждёт подтверждения в Max.', 'Повторить');
@@ -88,8 +89,6 @@ export function setupLiveSession(openSocket: () => void, showConnection: () => v
       }
     } catch {
       if (suspended || request !== controller) return;
-      if (opening) showConnection();
-      opening = false;
       display('disconnected', 'Проверьте Wi-Fi и нажмите Start в webchordus Wi-Fi.');
       retry(action === 'poll' ? 'poll' : 'check', 2000);
     } finally {

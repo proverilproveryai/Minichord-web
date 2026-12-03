@@ -4,6 +4,8 @@ import { SYNTH_SLOTS, type SynthSlot } from './synth-patch.ts';
 import { mountSynthEditor } from './synth-ui.ts';
 import type { Effect } from './effects.ts';
 import { setupMidiPanel } from './midi-panel.ts';
+import { isLivePage } from './live-network.ts';
+import type { LiveSessionChanged } from './live-session.ts';
 import { mountPlayingWindow } from './performance-ui.ts';
 import { Arpeggiator } from './arpeggiator.ts';
 import { InternalTransport } from './transport.ts';
@@ -18,9 +20,28 @@ export function mountInstrument(suspendOnBlur: boolean): {
 } {
   const audioButton = element<HTMLButtonElement>('audio');
   const application = audioButton.closest<HTMLElement>('.instrument')!;
+  const live = isLivePage();
+  const liveGuide = element('live-start-guide');
+  const liveWarning = element('live-warning');
+  if (live) {
+    application.dataset.awaitingLive = '';
+    liveGuide.hidden = false;
+  }
+  const sessionChanged: LiveSessionChanged = (state, label) => {
+    if ('awaitingLive' in application.dataset) {
+      if (state === 'connected') {
+        delete application.dataset.awaitingLive;
+        liveGuide.hidden = true;
+        openChords();
+      }
+      return;
+    }
+    liveWarning.hidden = state === 'connected';
+    liveWarning.textContent = label;
+  };
   const harmony = new SharedHarmony();
   const synth = new Synth();
-  const { midi, transport } = setupMidiPanel(silence, runArps, () => openSection(2, true));
+  const { midi, transport } = setupMidiPanel(silence, runArps, sessionChanged);
   if (transport instanceof InternalTransport) application.dataset.clock = 'internal';
   const arpOutput = {
     scheduleAudio: synth.scheduleArpeggio.bind(synth),
@@ -101,6 +122,11 @@ export function mountInstrument(suspendOnBlur: boolean): {
 
   function openChords(): void {
     openSection(0, true);
+  }
+
+  if (live) {
+    openSection(2);
+    liveWarning.addEventListener('click', () => openSection(2, true));
   }
 
   tabs.forEach((tab, index) => {

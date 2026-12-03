@@ -39,9 +39,13 @@ async function collect(directory) {
 
 await collect(root);
 if (!assets['/index.html']) throw new Error('Missing built index.html');
+const liveTitle = 'webchordus Live';
 assets['/index.html'].body = assets['/index.html'].body
-  .replace('<head>', '<head>\n  <meta name="webchordus-live" content="local">');
+  .replace('<head>', '<head>\n  <meta name="webchordus-live" content="local">\n  <meta name="apple-mobile-web-app-title" content="' + liveTitle + '">')
+  .replace('<title>webchordus</title>', '<title>' + liveTitle + '</title>');
 assets['/'] = assets['/index.html'];
+const manifest = assets['/minichord.webmanifest'];
+manifest.body = JSON.stringify({ ...JSON.parse(manifest.body), name: liveTitle, short_name: liveTitle });
 
 const licenses = await Promise.all(['ws', 'dns-packet', '@leichtgewicht/ip-codec'].map(name =>
   readFile(join(root, '..', 'node_modules', name, 'LICENSE'), 'utf8')));
