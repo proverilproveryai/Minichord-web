@@ -12,6 +12,10 @@
   <title>webchordus</title>
 </head>
 <body>
+  <main class="entry" id="rotate-screen" hidden>
+    <h1>webchordus</h1>
+    <p role="status">Поверните устройство горизонтально, чтобы открыть игровой экран.</p>
+  </main>
   <main class="entry" id="entry">
     <h1>webchordus</h1>
     <div class="welcome-copy" id="pages-welcome" hidden>
@@ -34,6 +38,10 @@
         </div>
         <div class="performance-controls">
           <button type="button" class="primary" id="audio">Включить звук</button>
+          <div class="live-beat-counter" id="live-beat-counter" hidden>
+            <output id="live-bpm" aria-label="Темп Ableton Live">— BPM</output>
+            <span class="live-beat-circle" id="live-beat-circle" aria-hidden="true" hidden></span>
+          </div>
           <div id="internal-transport" class="transport-controls" role="group" aria-label="Внутренний Clock" hidden>
             <button type="button" id="transport-toggle">Start</button>
             <div class="tempo-control">
@@ -48,11 +56,16 @@
       </header>
       <div class="sections" role="tablist" aria-label="Разделы инструмента">
         <button type="button" id="tab-chords" role="tab" aria-controls="panel-chords" aria-selected="true">Аккорды</button>
+        <button type="button" id="tab-knobs" role="tab" aria-controls="panel-knobs" aria-selected="false" tabindex="-1">Нобы</button>
         <button type="button" id="tab-synths" role="tab" aria-controls="panel-synths" aria-selected="false" tabindex="-1">Синтезаторы</button>
+        <button type="button" id="tab-effects" role="tab" aria-controls="panel-effects" aria-selected="false" tabindex="-1">Эффекты</button>
         <button type="button" id="tab-connection" role="tab" aria-controls="panel-connection" aria-selected="false" tabindex="-1">Подключение</button>
       </div>
       <section id="panel-chords" class="playing-area" role="tabpanel" aria-labelledby="tab-chords">
         <section id="upper-window" class="module-window" aria-label="Верхнее окно"></section>
+      </section>
+      <section id="panel-knobs" class="settings" role="tabpanel" aria-labelledby="tab-knobs" hidden>
+        <div id="performance-knobs" class="performance-knobs" role="group" aria-label="Назначаемые нобы"></div>
       </section>
       <section id="panel-synths" class="settings" role="tabpanel" aria-labelledby="tab-synths" hidden>
         <fieldset class="mode-control">
@@ -69,7 +82,7 @@
               <button type="button" data-value="A" aria-pressed="true">A</button>
               <button type="button" data-value="B" aria-pressed="false">B</button>
             </div>
-            <label>Громкость <input id="upper-volume" type="range" min="0" max="100" value="55"></label>
+            <div id="upper-volume"></div>
           </fieldset>
           <fieldset>
             <legend>Нижнее окно</legend>
@@ -77,28 +90,30 @@
               <button type="button" data-value="A" aria-pressed="false">A</button>
               <button type="button" data-value="B" aria-pressed="true">B</button>
             </div>
-            <label>Громкость <input id="lower-volume" type="range" min="0" max="100" value="80"></label>
+            <div id="lower-volume"></div>
           </fieldset>
         </div>
-        <div class="settings-grid">
-          <fieldset>
+        <div class="segments" id="synth-edit-slot" role="group" aria-label="Редактируемый синтезатор">
+          <button type="button" data-value="A" aria-pressed="true">Синтезатор A</button>
+          <button type="button" data-value="B" aria-pressed="false">Синтезатор B</button>
+        </div>
+        <div class="settings-grid" id="synth-editors">
+          <fieldset id="synth-A-settings">
             <legend>Синтезатор A</legend>
-            <label>Уровень выхода <input id="synth-A-volume" type="range" min="0" max="100" value="100"></label>
+            <div id="synth-A-volume"></div>
             <div class="synth-editor" id="synth-A-editor"></div>
           </fieldset>
-          <fieldset id="synth-B-settings">
+          <fieldset id="synth-B-settings" hidden>
             <legend>Синтезатор B</legend>
-            <label>Уровень выхода <input id="synth-B-volume" type="range" min="0" max="100" value="100"></label>
+            <div id="synth-B-volume"></div>
             <div class="synth-editor" id="synth-B-editor"></div>
           </fieldset>
         </div>
-        <fieldset class="effects-settings">
-          <legend>Эффекты</legend>
+      </section>
+      <section id="panel-effects" class="settings" role="tabpanel" aria-labelledby="tab-effects" hidden>
           <div class="settings-grid">
             <fieldset>
               <legend>Ping-pong Delay</legend>
-              <label>Посылка A <input type="range" min="0" max="100" value="0" data-fx="delay" data-slot="A"></label>
-              <label>Посылка B <input type="range" min="0" max="100" value="0" data-fx="delay" data-slot="B"></label>
               <label>Деление Clock
                 <select id="delay-division">
                   <option value="0.25">1/16</option>
@@ -107,16 +122,13 @@
                   <option value="1">1/4</option>
                 </select>
               </label>
-              <label>Feedback <input id="delay-feedback" type="range" min="0" max="75" value="35"></label>
+              <div id="delay-knobs" class="synth-parameters"></div>
             </fieldset>
             <fieldset>
               <legend>Zita Reverb</legend>
-              <label>Посылка A <input type="range" min="0" max="100" value="0" data-fx="reverb" data-slot="A"></label>
-              <label>Посылка B <input type="range" min="0" max="100" value="0" data-fx="reverb" data-slot="B"></label>
-              <label>Длина хвоста <input id="reverb-tail" type="range" min="0.5" max="6" step="0.1" value="1.8"></label>
+              <div id="reverb-knobs" class="synth-parameters"></div>
             </fieldset>
           </div>
-        </fieldset>
       </section>
       <section id="panel-connection" class="settings midi" role="tabpanel" aria-labelledby="tab-connection" hidden>
         <div class="live-start-guide" id="live-start-guide" hidden>
@@ -172,7 +184,6 @@
       <div class="module-picker">
         <button type="button" class="module-choice" aria-expanded="false"></button>
         <div class="module-options" role="group" aria-label="Выбор модуля" hidden>
-          <button type="button" data-kind="chord" aria-pressed="false">Аккорды</button>
           <button type="button" data-kind="harp" aria-pressed="false">Арфа</button>
           <button type="button" data-kind="arp" aria-pressed="false">Арпеджиатор</button>
         </div>

@@ -92,7 +92,10 @@ export function devicePatch(receiverCode) {
   obj('poll', 'qmetro 100');
   box('read', 'message', 'get tempo, get is_playing, get current_song_time');
   obj('live-fields', 'route current_song_time tempo is_playing');
-  obj('transport', 'pack 0. 120. 0');
+  obj('poll-order', 't b b');
+  obj('live-meter', 'transport');
+  obj('signature', 'unpack 0 0');
+  obj('transport', 'pack 0. 120. 0 0 0 0 0. 0.');
   obj('send-transport', 'prepend transport');
 
   wire('start', 'start-command');
@@ -154,10 +157,18 @@ export function devicePatch(receiverCode) {
   wire('empty-url', 'address-status');
   wire('device', 'song-path');
   wire('song-path', 'song', { inlet: 1 });
-  wire('poll', 'read');
+  wire('poll', 'poll-order');
+  wire('poll-order', 'live-meter', { outlet: 1 });
+  wire('poll-order', 'read');
   wire('read', 'song');
   wire('song', 'live-fields');
   for (let field = 0; field < 3; field++) wire('live-fields', 'transport', { outlet: field, inlet: field });
+  wire('live-meter', 'signature', { outlet: 5 });
+  wire('signature', 'transport', { inlet: 3 });
+  wire('signature', 'transport', { outlet: 1, inlet: 4 });
+  wire('live-meter', 'transport', { outlet: 1, inlet: 5 });
+  wire('live-meter', 'transport', { outlet: 2, inlet: 6 });
+  wire('live-meter', 'transport', { outlet: 3, inlet: 7 });
   wire('transport', 'send-transport');
   wire('send-transport', 'node');
 

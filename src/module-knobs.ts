@@ -1,19 +1,21 @@
-type KnobSpec<Key> = {
-  key: Key;
+export type KnobScale = {
   label: string;
+  compactLabel?: string;
   min: number;
   max: number;
+  step?: number;
   labels?: readonly string[];
+  format?: (value: number) => string;
 };
 
 export function renderKnobs<Key extends string>(
   host: HTMLElement,
   settings: Record<Key, number>,
-  specs: readonly KnobSpec<NoInfer<Key>>[],
+  specs: readonly (KnobScale & { key: NoInfer<Key> })[],
   onChange: () => void,
 ): () => void {
-  const knobs = specs.map(({ key, label, min, max, labels }) =>
-    knob(label, min, max, settings[key], labels, value => {
+  const knobs = specs.map(({ key, ...scale }) =>
+    createKnob(scale, settings[key], value => {
       settings[key] = value;
       onChange();
     }));
@@ -21,12 +23,9 @@ export function renderKnobs<Key extends string>(
   return () => { for (const control of knobs) control.cancelDrag(); };
 }
 
-function knob(
-  name: string,
-  min: number,
-  max: number,
+export function createKnob(
+  { label: name, compactLabel, min, max, step = 1, labels, format }: KnobScale,
   initial: number,
-  labels: readonly string[] | undefined,
   onChange: (value: number) => void,
 ) {
   const label = document.createElement('label');
@@ -34,13 +33,21 @@ function knob(
   const title = document.createElement('span');
   title.className = 'knob-label';
   title.textContent = name;
+  if (compactLabel) {
+    title.classList.add('has-compact-label');
+    const short = document.createElement('span');
+    short.className = 'knob-label knob-label-compact';
+    short.textContent = compactLabel;
+    short.setAttribute('aria-hidden', 'true');
+    label.append(short);
+  }
   const control = document.createElement('span');
   control.className = 'knob-control';
   const input = document.createElement('input');
   input.type = 'range';
   input.min = String(min);
   input.max = String(max);
-  input.step = '1';
+  input.step = String(step);
   input.value = String(initial);
   input.setAttribute('aria-label', name);
   const dial = document.createElement('span');
@@ -52,7 +59,7 @@ function knob(
 
   function update(): void {
     const value = input.valueAsNumber;
-    const text = labels?.[value - min] ?? String(value);
+    const text = format?.(value) ?? labels?.[(value - min) / step] ?? String(value);
     readout.textContent = text;
     input.setAttribute('aria-valuetext', text);
     dial.style.setProperty('--angle', (-135 + 270 * (value - min) / (max - min)) + 'deg');
@@ -64,10 +71,10 @@ function knob(
   });
 
   // Keep the native slider for keyboard and assistive technology. A dial moves with a vertical drag.
-  const pixelsPerStep = Math.min(120 / (max - min), 16);
+  const pixelsPerStep = Math.min(120 * step / (max - min), 16);
   let drag: { pointer: number; y: number; value: number } | undefined;
   control.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || drag) return;
+    if (event.button !== 0 || drag || input.disabled) return;
     event.preventDefault();
     control.setPointerCapture(event.pointerId);
     drag = { pointer: event.pointerId, y: event.clientY, value: input.valueAsNumber };
@@ -75,7 +82,7 @@ function knob(
   control.addEventListener('pointermove', event => {
     if (event.pointerId !== drag?.pointer) return;
     const steps = Math.round((drag.y - event.clientY) / pixelsPerStep);
-    const value = Math.max(min, Math.min(max, drag.value + steps));
+    const value = Number(Math.max(min, Math.min(max, drag.value + steps * step)).toPrecision(12));
     if (value === input.valueAsNumber) return;
     input.valueAsNumber = value;
     input.dispatchEvent(new Event('input'));
@@ -89,6 +96,11 @@ function knob(
   label.append(title, control, readout);
   return {
     element: label,
+    setValue(value: number, disabled = false) {
+      input.value = String(value);
+      input.disabled = disabled;
+      update();
+    },
     cancelDrag() {
       if (!drag) return;
       const { pointer } = drag;

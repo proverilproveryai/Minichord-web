@@ -1,8 +1,6 @@
-import { MODES, PLAYING_WINDOWS, SharedHarmony, nameOfPitch, type NoteEvent, type ScaleMode } from './instrument.ts';
+import { MODES, SharedHarmony, nameOfPitch, type NoteEvent, type ScaleMode } from './instrument.ts';
 import { Synth } from './audio.ts';
-import { SYNTH_SLOTS, type SynthSlot } from './synth-patch.ts';
-import { mountSynthEditor } from './synth-ui.ts';
-import type { Effect } from './effects.ts';
+import { mountSoundSettings } from './sound-settings.ts';
 import { setupMidiPanel } from './midi-panel.ts';
 import { isLivePage } from './live-network.ts';
 import type { LiveSessionChanged } from './live-session.ts';
@@ -47,13 +45,13 @@ export function mountInstrument(suspendOnBlur: boolean): {
     scheduleAudio: synth.scheduleArpeggio.bind(synth),
     playMidi: (event: NoteEvent) => midi.play([event]),
   };
-  const arp = new Arpeggiator('upper', arpOutput);
+  const arp = new Arpeggiator('lower', arpOutput);
   arp.setHarmony(harmony.current.chord, harmony.roots);
   const windows = {
-    upper: mountPlayingWindow(element('upper-window'), 'upper', 'harp', harmony, play, refreshHarmony,
-      arp, runArps, () => synth.silenceWindow('upper')),
-    lower: mountPlayingWindow(element('lower-window'), 'lower', 'chord', harmony, play, refreshHarmony,
-      undefined, runArps, () => synth.silenceWindow('lower')),
+    upper: mountPlayingWindow(element('upper-window'), 'upper', 'chord', harmony, play, refreshHarmony,
+      undefined, runArps, () => synth.silenceWindow('upper')),
+    lower: mountPlayingWindow(element('lower-window'), 'lower', 'harp', harmony, play, refreshHarmony,
+      arp, runArps, () => synth.silenceWindow('lower')),
   };
   const { upper, lower } = windows;
   let arpTimer: number | undefined;
@@ -65,7 +63,7 @@ export function mountInstrument(suspendOnBlur: boolean): {
     if (application.dataset.transport !== snapshot.state) application.dataset.transport = snapshot.state;
     const wasArmed = arp.armed;
     const nextDue = arp.update(snapshot, now) ?? Infinity;
-    if (arp.armed !== wasArmed) upper.refresh();
+    if (arp.armed !== wasArmed) lower.refresh();
     if (snapshot.state === 'playing' && arp.armed) {
       const delay = Math.max(1, Math.min(12, nextDue - performance.now()));
       arpTimer = window.setTimeout(() => runArps(), delay);
@@ -103,7 +101,7 @@ export function mountInstrument(suspendOnBlur: boolean): {
     runArps();
   }
 
-  const sections = ['chords', 'synths', 'connection'] as const;
+  const sections = ['chords', 'knobs', 'synths', 'effects', 'connection'] as const;
   const tabs = sections.map(section => element<HTMLButtonElement>('tab-' + section));
   const panels = sections.map(section => element('panel-' + section));
   let selected = 0;
@@ -125,8 +123,9 @@ export function mountInstrument(suspendOnBlur: boolean): {
   }
 
   if (live) {
-    openSection(2);
-    liveWarning.addEventListener('click', () => openSection(2, true));
+    const connectionTab = sections.indexOf('connection');
+    openSection(connectionTab);
+    liveWarning.addEventListener('click', () => openSection(connectionTab, true));
   }
 
   tabs.forEach((tab, index) => {
@@ -153,57 +152,11 @@ export function mountInstrument(suspendOnBlur: boolean): {
   window.screen.orientation?.addEventListener('change', suspend);
   window.matchMedia('(orientation: landscape)').addEventListener('change', suspend);
 
-  const synthMode = element('synth-mode');
-  const windowTargets = { upper: element('upper-synth'), lower: element('lower-synth') };
-  const activeChoice = (group: HTMLElement) =>
-    group.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.dataset.value;
-
-  function refreshArpSound(): void {
+  mountSoundSettings(synth, () => {
     const now = performance.now();
     arp.refreshPendingAudio(now);
     runArps(now);
-  }
-
-  function applySynthRoutes(): void {
-    const split = activeChoice(synthMode) === 'two';
-    element('synth-B-settings').hidden = !split;
-    for (const slot of PLAYING_WINDOWS) {
-      windowTargets[slot].hidden = !split;
-      const target = split && activeChoice(windowTargets[slot]) === 'B' ? 'B' : 'A';
-      if (synth.setRoute(slot, target) && slot === 'upper') refreshArpSound();
-    }
-  }
-  for (const group of [synthMode, windowTargets.upper, windowTargets.lower]) {
-    const choices = group.querySelectorAll('button');
-    for (const choice of choices) {
-      choice.addEventListener('click', () => {
-        for (const button of choices) button.setAttribute('aria-pressed', String(button === choice));
-        applySynthRoutes();
-      });
-    }
-  }
-  for (const slot of PLAYING_WINDOWS) {
-    const slider = element<HTMLInputElement>(slot + '-volume');
-    slider.addEventListener('input', () => synth.setVolume(slot, slider.valueAsNumber / 100));
-  }
-  for (const slot of SYNTH_SLOTS) {
-    const slider = element<HTMLInputElement>('synth-' + slot + '-volume');
-    slider.addEventListener('input', () => synth.setOutputLevel(slot, slider.valueAsNumber / 100));
-    mountSynthEditor(element('synth-' + slot + '-editor'), synth, slot, () => {
-      if (synth.getRoute('upper') === slot) refreshArpSound();
-    });
-  }
-  for (const slider of document.querySelectorAll<HTMLInputElement>('input[data-fx][data-slot]')) {
-    slider.addEventListener('input', () =>
-      synth.effects.setLevel(slider.dataset.fx as Effect, slider.dataset.slot as SynthSlot, slider.valueAsNumber / 100));
-  }
-  const division = element<HTMLSelectElement>('delay-division');
-  division.addEventListener('change', () => synth.effects.setDivision(Number(division.value)));
-  const feedback = element<HTMLInputElement>('delay-feedback');
-  feedback.addEventListener('input', () => synth.effects.setFeedback(feedback.valueAsNumber / 100));
-  const tail = element<HTMLInputElement>('reverb-tail');
-  tail.addEventListener('input', () => synth.effects.setTail(tail.valueAsNumber));
-  applySynthRoutes();
+  });
 
   let enablingAudio = false;
   synth.onStateChange = state => {

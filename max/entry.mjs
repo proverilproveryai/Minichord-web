@@ -65,7 +65,7 @@ Max.addHandlers({
     Max.outlet('address', '');
     Max.outlet('server', 0);
   }),
-  transport: (position, tempo, playing) => receiver?.transport(position, tempo, playing),
+  transport: (...sample) => receiver?.transport(...sample),
 });
 
 Max.outlet('ready', 1);

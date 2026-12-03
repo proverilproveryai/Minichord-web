@@ -79,10 +79,18 @@ export class Synth {
     if (bus && this.context) bus.gain.setTargetAtTime(volume, this.context.currentTime, 0.015);
   }
 
+  getVolume(window: PlayingWindow): number {
+    return this.levels[window];
+  }
+
   setOutputLevel(slot: SynthSlot, level: number): void {
     this.outputLevels[slot] = level;
     const output = this.outputs?.[slot];
     if (output && this.context) output.gain.setTargetAtTime(level, this.context.currentTime, 0.015);
+  }
+
+  getOutputLevel(slot: SynthSlot): number {
+    return this.outputLevels[slot];
   }
 
   async selectModel(slot: SynthSlot, model: SynthModel): Promise<void> {

@@ -18,6 +18,10 @@ export function setupLiveNetwork(
   const state = document.querySelector('#clock-state')!;
   const phase = document.querySelector<HTMLProgressElement>('#clock-phase')!;
   const stats = document.querySelector('#clock-stats')!;
+  const counter = document.querySelector<HTMLElement>('#live-beat-counter')!;
+  const bpm = document.querySelector<HTMLOutputElement>('#live-bpm')!;
+  const circle = document.querySelector<HTMLElement>('#live-beat-circle')!;
+  counter.hidden = false;
   const midi = new MidiOutput(() => socket?.close());
   let socket: WebSocket | undefined;
   let clock = new LiveTransport();
@@ -27,6 +31,31 @@ export function setupLiveNetwork(
   let lastMessage = 0;
   let lastPing = 0;
   let timer: number | undefined;
+  let beatFrame: number | undefined;
+
+  function drawCounter(now: number): void {
+    const sample = active ? clock.sample(now) : undefined;
+    const current = sample?.state === 'lost' ? undefined : sample;
+    const text = current ? Number(current.tempo.toFixed(1)) + ' BPM' : '— BPM';
+    if (bpm.value !== text) bpm.value = text;
+    const meter = current?.meter;
+    circle.hidden = !meter;
+    const playing = current?.state === 'playing' && !released;
+    if (meter) {
+      circle.style.setProperty('--sector', (360 / meter.numerator) + 'deg');
+      circle.style.setProperty('--fill', (playing ? meter.offset / meter.numerator * 360 : 0) + 'deg');
+      circle.title = meter.numerator + '/' + meter.denominator;
+    }
+    if (meter && playing && beatFrame === undefined) {
+      beatFrame = window.requestAnimationFrame(time => {
+        beatFrame = undefined;
+        drawCounter(time);
+      });
+    } else if ((!meter || !playing) && beatFrame !== undefined) {
+      window.cancelAnimationFrame(beatFrame);
+      beatFrame = undefined;
+    }
+  }
 
   function applyRoutes(): void {
     const connection = socket;
@@ -51,10 +80,12 @@ export function setupLiveNetwork(
 
   function tick(): void {
     const now = performance.now();
+    drawCounter(now);
     const sample = clock.sample(now);
     if (sample?.state === 'lost') transportChanged();
     phase.value = sample?.state === 'playing' ? sample.phase : 0;
-    stats.textContent = sample?.rtt === undefined ? '' : 'Отклик Wi-Fi ' + sample.rtt.toFixed(0) + ' мс';
+    const rtt = sample?.state === 'lost' ? undefined : sample?.rtt;
+    stats.textContent = rtt === undefined ? '' : 'Отклик Wi-Fi ' + rtt.toFixed(0) + ' мс';
     if (!sample) state.textContent = 'Ожидание транспорта Live';
     else if (sample.state === 'lost') state.textContent = 'Сигнал транспорта Live потерян';
     else {
@@ -99,10 +130,12 @@ export function setupLiveNetwork(
         case 'transport':
           clock.update(message, now);
           released = false;
+          drawCounter(now);
           transportChanged();
           break;
         case 'release':
           released = true;
+          drawCounter(now);
           silence(true);
           break;
       }

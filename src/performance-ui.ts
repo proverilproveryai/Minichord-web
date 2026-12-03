@@ -130,7 +130,7 @@ function mountArpeggiator(
     refresh();
   });
   const cancelKnobs = renderKnobs(knobs, arp.settings, [
-    { key: 'direction', label: 'Направление', min: 0, max: 2, labels: ['↑', '↓', '↑↓'] },
+    { key: 'direction', label: 'Направление', compactLabel: 'Ход', min: 0, max: 2, labels: ['↑', '↓', '↑↓'] },
     { key: 'octaves', label: 'Октавы', min: 1, max: 3 },
     { key: 'division', label: 'Деление', min: 0, max: 3, labels: ['1/4', '1/8', '1/16', '1/8 триоль'] },
     { key: 'gate', label: 'Gate, %', min: 10, max: 90 },
@@ -254,9 +254,9 @@ function mountChords(
   });
   const cancelKnobs = renderKnobs(knobs, instrument.chordSettings, [
     { key: 'octave', label: 'Октава', min: -2, max: 2 },
-    { key: 'velocity', label: 'Velocity', min: 1, max: 127 },
-    { key: 'inversion', label: 'Обращение', min: 0, max: 3, labels: ['Осн.', '1', '2', '3'] },
-    { key: 'spread', label: 'Раскладка', min: 0, max: 1, labels: ['Обычная', 'Широкая'] },
+    { key: 'velocity', label: 'Velocity', compactLabel: 'Сила', min: 1, max: 127 },
+    { key: 'inversion', label: 'Обращение', compactLabel: 'Обр.', min: 0, max: 3, labels: ['Осн.', '1', '2', '3'] },
+    { key: 'spread', label: 'Раскладка', compactLabel: 'Охват', min: 0, max: 1, labels: ['Обычная', 'Широкая'] },
   ], refresh);
   refresh();
   return {
@@ -364,9 +364,9 @@ function mountHarp(
   }
   const cancelKnobs = renderKnobs(knobs, instrument.harpSettings, [
     { key: 'octave', label: 'Октава', min: -2, max: 0 },
-    { key: 'velocity', label: 'Velocity', min: 1, max: 127 },
+    { key: 'velocity', label: 'Velocity', compactLabel: 'Сила', min: 1, max: 127 },
     { key: 'octaves', label: 'Октавы', min: 1, max: 4 },
-    { key: 'order', label: 'Порядок', min: 0, max: 1, labels: ['Прямой', 'Обратный'] },
+    { key: 'order', label: 'Порядок', compactLabel: 'Ход', min: 0, max: 1, labels: ['Прямой', 'Обратный'] },
   ], refresh);
   refresh();
 

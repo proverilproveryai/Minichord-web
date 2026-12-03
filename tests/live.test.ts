@@ -167,8 +167,10 @@ test('routes notes per part and releases held notes on Live stop and on disconne
   socket.send(JSON.stringify({ type: 'ping', sentAt: 12 }));
   assert.match(JSON.stringify(await pong), /"type":"pong","sentAt":12/);
   const playing = message(socket);
-  receiver.transport(8.5, 120, 1);
-  assert.equal((await playing).position, 8.5);
+  receiver.transport(8.5, 120, 1, 7, 8, 3, 120, 480);
+  const sample = await playing;
+  assert.equal(sample.position, 8.5);
+  assert.deepEqual(sample.meter, { numerator: 7, denominator: 8, offset: 2.5 });
   const released = message(socket);
   receiver.transport(8.75, 120, 0);
   assert.equal((await released).type, 'release');
@@ -186,6 +188,20 @@ test('routes notes per part and releases held notes on Live stop and on disconne
   send(socket, 60, 'chord', 0);
   await eventually(() => events.length === 8);
   assert.deepEqual(events.slice(6), [['chord', 60, 90], ['chord', 60, 0]]);
+});
+
+test('extrapolates the meter without changing the quarter-note transport grid', () => {
+  const clock = new LiveTransport();
+  clock.update({ position: 13.25, tempo: 120, playing: true, at: 0,
+    meter: { numerator: 7, denominator: 8, offset: 6.5 } }, 0);
+  assert.ok(Math.abs((clock.sample(200)?.meter?.offset ?? NaN) - 0.3) < 1e-9);
+  assert.equal(clock.read(200).beat, 13.65);
+  clock.update({ position: 21, tempo: 120, playing: true, at: 300,
+    meter: { numerator: 3, denominator: 4, offset: 0 } }, 300);
+  assert.deepEqual(clock.sample(550)?.meter, { numerator: 3, denominator: 4, offset: 0.5 });
+  clock.update({ position: 21.5, tempo: 120, playing: false, at: 600 }, 600);
+  assert.equal(clock.sample(700)?.meter, undefined);
+  assert.equal(clock.sample(2200)?.state, 'lost');
 });
 
 test('unresponsive browser releases its notes', async t => {

@@ -29,6 +29,10 @@ export class EffectsBus {
     graph.sends[effect][slot].gain.setTargetAtTime(this.levels[effect][slot], graph.context.currentTime, 0.015);
   }
 
+  getLevel(effect: Effect, slot: SynthSlot): number {
+    return this.levels[effect][slot];
+  }
+
   setTempo(bpm: number): void {
     if (!Number.isFinite(bpm) || bpm <= 0 || this.tempo === bpm) return;
     this.tempo = bpm;
@@ -45,10 +49,14 @@ export class EffectsBus {
     this.write('feedback', this.feedback);
   }
 
+  getFeedback(): number { return this.feedback; }
+
   setTail(seconds: number): void {
     this.tail = clamp(seconds, 0.5, 6);
     this.write('tail', this.tail);
   }
+
+  getTail(): number { return this.tail; }
 
   async connect(context: AudioContext, slots: Record<SynthSlot, GainNode>, mix: AudioNode): Promise<void> {
     const node = await createFaustEffects(context);

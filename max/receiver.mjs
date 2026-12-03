@@ -149,14 +149,20 @@ export async function startReceiver({
       active?.terminate();
       emit('status', 'Pairing reset. Waiting for browser');
     },
-    transport(position, tempo, playing) {
+    transport(position, tempo, playing, numerator, denominator, beat, units, ppq) {
       if (!Number.isFinite(position) || !Number.isFinite(tempo) || tempo <= 0 ||
           (playing !== 0 && playing !== 1)) return;
       if (snapshot?.playing && !playing) {
         release();
         send({ type: 'release' });
       }
-      snapshot = { type: 'transport', position, tempo, playing: playing === 1, at: performance.now() };
+      const unitsPerBeat = ppq * 4 / denominator;
+      const validMeter = Number.isInteger(numerator) && numerator > 0 && numerator <= 128 &&
+        Number.isInteger(denominator) && denominator > 0 && denominator <= 64 &&
+        Number.isInteger(beat) && beat >= 1 && beat <= numerator &&
+        Number.isFinite(unitsPerBeat) && Number.isFinite(units) && units >= 0 && units < unitsPerBeat;
+      const meter = validMeter ? { numerator, denominator, offset: beat - 1 + units / unitsPerBeat } : undefined;
+      snapshot = { type: 'transport', position, tempo, playing: playing === 1, at: performance.now(), meter };
       send(snapshot);
     },
     async close() {
