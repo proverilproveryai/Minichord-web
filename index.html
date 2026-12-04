@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-type="software" data-page="instrument" data-scene="atlas" data-production>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#231b25">
+  <meta name="theme-color" content="#f5f1e8">
   <meta name="referrer" content="no-referrer">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="manifest" href="%BASE_URL%minichord.webmanifest">
@@ -15,10 +15,11 @@
   <main class="entry" id="entry">
     <h1>webchordus</h1>
     <div class="welcome-copy" id="pages-welcome" hidden>
-      <p>Играйте аккорды и арфу со встроенным звуком. Для ритмических партий доступны арпеджиатор и евклидов секвенсор «Пульс».</p>
+      <p>Играйте аккорды и арфу со встроенным звуком. Для ритмических партий доступны арпеджиатор и евклидов секвенсор Euclidean.</p>
       <p>На iPhone и iPad добавьте страницу на экран «Домой». Запуск со значка открывает игровой интерфейс на весь экран, без адресной строки Chrome.</p>
     </div>
-    <button type="button" class="primary" id="enter-fullscreen">Развернуть на весь экран</button>
+    <button type="button" class="primary" id="enter-fullscreen">Открыть инструмент</button>
+    <button type="button" id="launcher-fullscreen" hidden>На весь экран</button>
     <p id="fullscreen-status" role="status" hidden></p>
     <a id="download-live" href="%BASE_URL%downloads/" hidden>Скачать .amxd и настроить Ableton Live</a>
     <details id="live-help" hidden>
@@ -69,41 +70,47 @@
         <section id="upper-window" class="module-window" aria-label="Верхнее окно"></section>
       </section>
       <section id="panel-routing" class="settings midi" role="tabpanel" aria-labelledby="tab-routing" hidden>
-        <h2>Встроенный звук</h2>
-        <div class="settings-grid">
-          <fieldset>
-            <legend>Верхнее окно</legend>
-            <label>Синтезатор <select id="upper-synth"><option>A</option><option>B</option></select></label>
-            <div id="upper-volume"></div>
-          </fieldset>
-          <fieldset>
-            <legend>Нижнее окно</legend>
-            <label>Синтезатор <select id="lower-synth"><option>A</option><option selected>B</option></select></label>
-            <div id="lower-volume"></div>
-          </fieldset>
-          <fieldset>
-            <legend>Выходы</legend>
-            <div id="synth-output-knobs" class="direct-knobs"></div>
-          </fieldset>
-        </div>
-        <h2>MIDI</h2>
-        <button type="button" id="midi-enable" hidden>Подключить MIDI</button>
-        <div id="midi-mode" role="group" aria-labelledby="midi-mode-label" hidden>
-          <span id="midi-mode-label">MIDI-маршрут</span>
-          <div class="segments" id="midi-routing">
-            <button type="button" data-value="split" aria-pressed="true">Раздельный</button>
-            <button type="button" data-value="shared" aria-pressed="false">Общий</button>
+        <div class="routing-header">
+          <h2>Маршрутизация</h2>
+          <button type="button" id="midi-enable" hidden>Подключить MIDI</button>
+          <div id="midi-mode" role="group" aria-label="MIDI-маршрут" hidden>
+            <div class="segments" id="midi-routing">
+              <button type="button" data-value="split" aria-pressed="true">Раздельный</button>
+              <button type="button" data-value="shared" aria-pressed="false">Общий</button>
+            </div>
           </div>
         </div>
-        <div id="midi-routes" class="settings-grid midi-routes" hidden>
-          <fieldset><legend id="midi-primary-label">Верхнее окно</legend>
-            <label>Выход <select id="upper-port"></select></label>
-            <label>Канал <select id="upper-channel"></select></label>
-          </fieldset>
-          <fieldset id="midi-lower-route"><legend>Нижнее окно</legend>
-            <label>Выход <select id="lower-port"></select></label>
-            <label>Канал <select id="lower-channel"></select></label>
-          </fieldset>
+        <div class="signal-routes">
+          <div class="signal-route">
+            <h3>Верхнее окно</h3>
+            <div class="signal-audio">
+              <label>Синтезатор <select id="upper-synth" aria-label="Синтезатор: верхнее окно"><option>A</option><option>B</option></select></label>
+              <div id="upper-volume"></div>
+            </div>
+            <fieldset id="midi-upper-route" class="signal-midi" hidden>
+              <legend id="midi-primary-label">MIDI</legend>
+              <label>Выход <select id="upper-port"></select></label>
+              <label>Канал <select id="upper-channel"></select></label>
+            </fieldset>
+            <output class="signal-live" id="upper-live-route" hidden></output>
+          </div>
+          <div class="signal-route">
+            <h3>Нижнее окно</h3>
+            <div class="signal-audio">
+              <label>Синтезатор <select id="lower-synth" aria-label="Синтезатор: нижнее окно"><option>A</option><option selected>B</option></select></label>
+              <div id="lower-volume"></div>
+            </div>
+            <fieldset id="midi-lower-route" class="signal-midi" hidden>
+              <legend>MIDI</legend>
+              <label>Выход <select id="lower-port"></select></label>
+              <label>Канал <select id="lower-channel"></select></label>
+            </fieldset>
+            <output class="signal-live" id="lower-live-route" hidden></output>
+          </div>
+        </div>
+        <div class="signal-outputs">
+          <h3>Выходы синтезаторов</h3>
+          <div id="synth-output-knobs" class="direct-knobs"></div>
         </div>
         <p id="midi-status" role="status"></p>
         <details id="midi-clock-settings" hidden>
@@ -116,7 +123,7 @@
           </div>
         </details>
         <div id="live-session-settings" hidden></div>
-        <button type="button" id="back-to-launcher" hidden>Выбор режима</button>
+        <button type="button" id="back-to-launcher">Выбор режима</button>
       </section>
       <section id="live-start" class="settings" aria-labelledby="live-pair-heading" hidden>
         <section id="live-session-card" aria-labelledby="live-pair-heading">
@@ -155,7 +162,7 @@
           </div>
         </div>
         <div id="fx-filter" class="fx-panel" role="tabpanel" aria-labelledby="tab-fx-filter">
-          <div id="fx-filter-knobs" class="direct-knobs single-knob"></div>
+          <div id="fx-filter-knobs"></div>
         </div>
         <div id="fx-FX1" class="fx-panel" role="tabpanel" aria-labelledby="tab-fx-FX1" hidden>
           <label>Эффект
@@ -211,7 +218,7 @@
         <div class="module-options" role="group" aria-label="Выбор модуля" hidden>
           <button type="button" data-kind="harp" aria-pressed="false">Арфа</button>
           <button type="button" data-kind="arp" aria-pressed="false">Арпеджиатор</button>
-          <button type="button" data-kind="pulse" aria-pressed="false">Пульс</button>
+          <button type="button" data-kind="pulse" aria-pressed="false">Euclidean</button>
         </div>
       </div>
       <div class="module-content"></div>

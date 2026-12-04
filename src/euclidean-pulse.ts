@@ -29,6 +29,7 @@ export class EuclideanPulse {
   private autoPattern?: Pattern;
   private automatic = false;
   private interval = PULSE_AUTO_BARS;
+  private octaveShift = 0;
   private playbackRevision?: number;
   patternRevision = 0;
   private readonly muted = new Set<PulseRing>();
@@ -53,7 +54,19 @@ export class EuclideanPulse {
 
   get armed(): boolean { return this.enabled; }
   isMuted(ring: PulseRing): boolean { return this.muted.has(ring); }
-  pitch(ring: PulseRing): number | undefined { return this.pitches[PULSE_RINGS.indexOf(ring)]; }
+  pitch(ring: PulseRing): number | undefined {
+    const pitch = this.pitches[PULSE_RINGS.indexOf(ring)];
+    return pitch === undefined ? undefined : pitch + this.octaveShift * 12;
+  }
+
+  get octave(): number { return this.octaveShift; }
+
+  setOctave(value: number): void {
+    const octave = Math.max(-2, Math.min(2, Math.round(value)));
+    if (!Number.isFinite(octave) || this.octaveShift === octave) return;
+    this.octaveShift = octave;
+    this.invalidate();
+  }
 
   get auto(): boolean { return this.automatic; }
   get everyBars(): number { return this.interval; }

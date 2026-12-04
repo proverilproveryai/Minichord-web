@@ -13,7 +13,8 @@ export function setupLiveNetwork(
   transportChanged: () => void,
   sessionChanged: LiveSessionChanged,
 ): { midi: MidiOutput; transport: TransportSource } {
-  const status = document.querySelector('#midi-status')!;
+  const upperRoute = document.querySelector<HTMLOutputElement>('#upper-live-route')!;
+  const lowerRoute = document.querySelector<HTMLOutputElement>('#lower-live-route')!;
   const latency = document.querySelector<HTMLElement>('#live-latency')!;
   const counter = document.querySelector<HTMLElement>('#live-beat-counter')!;
   const bpm = document.querySelector<HTMLOutputElement>('#live-bpm')!;
@@ -70,9 +71,9 @@ export function setupLiveNetwork(
     });
     const upper = route('chord');
     midi.setRoutes({ upper, lower: shared ? upper : route('harp') });
-    status.textContent = shared
-      ? 'Обе партии идут на дорожку Chords / Server.'
-      : 'Верхнее окно идёт в Chords / Server, нижнее — в Harp / Receiver.';
+    upperRoute.value = 'Chords / Server';
+    lowerRoute.value = shared ? upperRoute.value : 'Harp / Receiver';
+    upperRoute.hidden = lowerRoute.hidden = false;
   }
 
   function tick(): void {
@@ -137,6 +138,7 @@ export function setupLiveNetwork(
       socket = undefined;
       active = false;
       midi.setRoutes({});
+      upperRoute.hidden = lowerRoute.hidden = true;
       clock = new LiveTransport();
       silence();
       tick();

@@ -70,6 +70,21 @@ test('harmony, mute and tempo changes refresh pending hits without shifting the 
   assert.equal(pulse.currentStep, 1);
 });
 
+test('octave updates future hits and releases the active notes at their original pitch', () => {
+  const { pulse, scheduled, midi, update } = fixture();
+  for (const ring of PULSE_RINGS) pulse.settings[ring] = 8;
+  update(0);
+  update(220);
+  pulse.setOctave(1);
+  update(220);
+  assert.ok(scheduled.slice(3, 6).every(note => note.cancelled));
+  assert.deepEqual(scheduled.slice(6).map(entry => [entry.at, entry.note.note]), [[250, 55], [250, 64], [250, 67]]);
+  update(250);
+  assert.deepEqual(midi.filter(event => event.type === 'noteOff').map(event => event.note), [43, 52, 55]);
+  assert.deepEqual(midi.slice(-3).map(event => event.note), [55, 64, 67]);
+  assert.equal(pulse.currentStep, 1);
+});
+
 test('a Live loop uses its new position and a lost clock disarms the rhythm', () => {
   const { pulse, midi, scheduled, update } = fixture();
   pulse.settings.bass = 8;

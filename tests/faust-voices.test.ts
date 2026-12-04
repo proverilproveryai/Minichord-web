@@ -3,7 +3,7 @@ import test from 'node:test';
 import { BlockParameterQueue, FAUST_VOICES, type VoiceParameters } from '../src/faust-audio.ts';
 import { FaustVoiceBank } from '../src/faust-voices.ts';
 import { createPatch, MODELS, voiceShape } from '../src/synth-patch.ts';
-import { delaySeconds, filterSetting } from '../src/effects.ts';
+import { delaySeconds } from '../src/effects.ts';
 import type { NoteEvent } from '../src/instrument.ts';
 
 const attack = (voice: string, note = 60): Extract<NoteEvent, { type: 'noteOn' }> =>
@@ -111,12 +111,4 @@ test('short taps and arpeggiator gates complete attack and decay for every model
     assert.equal(writes[2].at, 1 + voice.minimum + voice.tail);
     assert.deepEqual(cuts, []);
   }
-});
-
-test('filter positions progress from wide open to deeper lowpass or highpass', () => {
-  assert.deepEqual(filterSetting(0), { type: 'bypass', frequency: 0 });
-  assert.deepEqual(filterSetting(-100), { type: 'lowpass', frequency: 200 });
-  assert.deepEqual(filterSetting(100), { type: 'highpass', frequency: 4000 });
-  assert.ok(filterSetting(-1).frequency > filterSetting(-100).frequency);
-  assert.ok(filterSetting(1).frequency < filterSetting(100).frequency);
 });

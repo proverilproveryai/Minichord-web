@@ -1,108 +1,91 @@
-import { PULSE_DEFAULTS, PULSE_RINGS, type EuclideanPulse, type PulseRing } from './euclidean-pulse.ts';
+import { PULSE_DEFAULTS, PULSE_RINGS, type EuclideanPulse } from './euclidean-pulse.ts';
 import { nameOfPitch } from './instrument.ts';
 import { createKnob } from './module-knobs.ts';
 
-const labels: Record<PulseRing, string> = { bass: 'Бас', middle: 'Середина', top: 'Верх' };
-const shortLabels: Record<PulseRing, string> = { bass: 'Бас', middle: 'Сер.', top: 'Верх' };
-const radii = [46, 33, 20];
-const defaultColors = ['#f4ab79', '#9ad9c9', '#c4b5ef'];
+const labels = ['Бас', 'Середина', 'Верх'];
+const radii = [72, 53, 34];
 
 export function mountPulse(host: HTMLElement, knobs: HTMLElement, pulse: EuclideanPulse, sync: () => void) {
-  const style = getComputedStyle(host);
-  const colors = PULSE_RINGS.map((ring, index) =>
-    style.getPropertyValue('--instrument-ring-' + ring).trim() || defaultColors[index]);
-  const axis = style.getPropertyValue('--instrument-graph-axis').trim() || '#675366';
-  const active = style.getPropertyValue('--instrument-graph-active').trim() || '#fff2e2';
   const panel = document.createElement('div');
   panel.className = 'pulse';
-  const display = document.createElement('canvas');
-  display.width = display.height = 240;
-  display.className = 'pulse-rings';
-  display.setAttribute('role', 'img');
-  display.setAttribute('aria-label', 'Три кольца евклидова ритма');
-  const controls = document.createElement('div');
-  controls.className = 'pulse-controls';
-  const play = document.createElement('button');
-  play.type = 'button';
-  play.className = 'arp-toggle';
-  play.textContent = 'Играть';
-  const layers = document.createElement('div');
-  layers.className = 'pulse-layers';
-  const buttons = PULSE_RINGS.map((ring, index) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.style.setProperty('--ring-color', colors[index]);
-    button.addEventListener('click', () => toggle(ring));
-    layers.append(button);
-    return button;
-  });
-  const hint = document.createElement('span');
-  hint.className = 'arp-clock-hint';
-  hint.textContent = 'Запустите Clock';
-  const playback = document.createElement('div');
-  playback.className = 'pulse-playback';
-  playback.append(play, layers);
-
-  const randomControls = document.createElement('div');
-  randomControls.className = 'pulse-random';
-  const generate = document.createElement('button');
-  generate.type = 'button';
-  generate.className = 'pulse-generate';
-  generate.setAttribute('aria-label', 'Сгенерировать паттерн');
-  const full = document.createElement('span');
-  full.textContent = 'Сгенерировать паттерн';
-  const short = document.createElement('span');
-  short.className = 'pulse-generate-short';
-  short.textContent = '⚄';
-  generate.append(full, short);
-  generate.addEventListener('click', () => {
-    pulse.generate();
-    sync();
-    refresh();
-  });
-
-  const autoLabel = document.createElement('label');
-  const auto = document.createElement('input');
-  auto.type = 'checkbox';
-  auto.checked = pulse.auto;
-  autoLabel.append(auto, 'Auto');
-  const bars = document.createElement('select');
-  bars.setAttribute('aria-label', 'Интервал автогенерации в тактах');
-  for (let count = 1; count <= 16; count++) {
-    const unit = count === 1 ? 'такт' : count < 5 ? 'такта' : 'тактов';
-    bars.add(new Option(count + ' ' + unit, String(count)));
-  }
-  bars.value = String(pulse.everyBars);
-  bars.hidden = !pulse.auto;
-  auto.addEventListener('change', () => {
-    pulse.setAuto(auto.checked);
-    bars.hidden = !auto.checked;
-    sync();
-  });
-  bars.addEventListener('change', () => {
-    pulse.setEveryBars(Number(bars.value));
-    sync();
-  });
-  randomControls.append(generate, autoLabel, bars);
-  controls.append(playback, randomControls, hint);
-  panel.append(display, controls);
+  panel.innerHTML = `
+    <div class="pulse-shape">
+      <canvas class="pulse-rings" width="176" height="176" role="img" aria-label="Рисунок Euclidean"></canvas>
+      <div class="pulse-global"></div>
+      <div class="pulse-random">
+        <label><input type="checkbox"> Авто</label>
+        <label hidden>Каждые <select aria-label="Интервал автогенерации в тактах"></select></label>
+      </div>
+    </div>
+    <div class="pulse-controls">
+      <div class="pulse-playback">
+        <button type="button" class="arp-toggle">Start</button>
+        <button type="button" class="pulse-generate">Новый рисунок</button>
+        <small class="arp-clock-hint">Запустите Clock</small>
+      </div>
+      <div class="pulse-layers"></div>
+    </div>`;
   host.replaceChildren(panel);
+  const display = panel.querySelector('canvas')!;
+  const play = panel.querySelector<HTMLButtonElement>('.arp-toggle')!;
+  const layers = panel.querySelector('.pulse-layers')!;
+  const auto = panel.querySelector('input')!;
+  const bars = panel.querySelector('select')!;
+  const style = getComputedStyle(host);
+  const ink = style.getPropertyValue('--text').trim() || '#000';
+  const blue = style.getPropertyValue('--accent').trim() || '#002fa7';
+  const paper = style.getPropertyValue('--paper').trim() || '#f5f1e8';
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let lastStep: number | undefined;
+  let changedAt = 0;
+  let frame = 0;
 
-  const density = PULSE_RINGS.map(ring => createKnob({
-    label: labels[ring], compactLabel: shortLabels[ring], reset: PULSE_DEFAULTS[ring], min: 0, max: 16,
-  }, pulse.settings[ring], value => {
-    pulse.settings[ring] = Math.min(value, pulse.settings.steps);
-    if (value !== pulse.settings[ring]) density[PULSE_RINGS.indexOf(ring)].setValue(pulse.settings[ring]);
-    changed();
-  }));
+  const rows = PULSE_RINGS.map((ring, index) => {
+    const row = document.createElement('div');
+    row.className = 'pulse-layer';
+    const name = document.createElement('span');
+    name.textContent = labels[index];
+    const note = document.createElement('output');
+    note.setAttribute('aria-label', 'Нота: ' + labels[index]);
+    const mute = document.createElement('button');
+    mute.type = 'button';
+    mute.textContent = 'Мьют';
+    mute.setAttribute('aria-label', 'Мьют: ' + labels[index]);
+    mute.addEventListener('click', () => { pulse.toggleRing(ring); changed(); });
+    const density = createKnob({
+      label: 'Удары: ' + labels[index], reset: PULSE_DEFAULTS[ring], min: 0, max: 16,
+    }, pulse.settings[ring], value => {
+      pulse.settings[ring] = Math.min(value, pulse.settings.steps);
+      changed();
+    });
+    row.append(name, note, mute, density.element);
+    layers.append(row);
+    return { row, note, mute, density };
+  });
   const steps = createKnob({
     label: 'Шаги', min: 3, max: 16, reset: PULSE_DEFAULTS.steps,
-  }, pulse.settings.steps, value => {
-    pulse.setSteps(value);
+  }, pulse.settings.steps, value => { pulse.setSteps(value); changed(); });
+  const octave = createKnob({
+    label: 'Октава', min: -2, max: 2, reset: 0,
+    format: value => value > 0 ? '+' + value : String(value),
+  }, pulse.octave, value => { pulse.setOctave(value); changed(); });
+  knobs.replaceChildren();
+  panel.querySelector('.pulse-global')!.append(steps.element, octave.element);
+
+  for (let count = 1; count <= 16; count++) {
+    bars.add(new Option(String(count) + ' такт.', String(count)));
+  }
+  auto.checked = pulse.auto;
+  bars.value = String(pulse.everyBars);
+  bars.closest('label')!.hidden = !auto.checked;
+  auto.addEventListener('change', () => {
+    pulse.setAuto(auto.checked);
+    bars.closest('label')!.hidden = !auto.checked;
     changed();
   });
-  steps.element.classList.add('pulse-steps');
-  knobs.replaceChildren(...density.map(knob => knob.element), steps.element);
+  bars.addEventListener('change', () => { pulse.setEveryBars(Number(bars.value)); changed(); });
+  play.addEventListener('click', () => { pulse.setArmed(!pulse.armed); changed(); });
+  panel.querySelector('.pulse-generate')!.addEventListener('click', () => { pulse.generate(); changed(); });
 
   function changed(): void {
     pulse.invalidate();
@@ -110,73 +93,75 @@ export function mountPulse(host: HTMLElement, knobs: HTMLElement, pulse: Euclide
     refresh();
   }
 
-  function toggle(ring: PulseRing): void {
-    pulse.toggleRing(ring);
-    sync();
-    refresh();
-  }
-
-  play.addEventListener('click', () => {
-    pulse.setArmed(!pulse.armed);
-    sync();
-    refresh();
-  });
-
-  display.addEventListener('click', event => {
-    const bounds = display.getBoundingClientRect();
-    const scale = Math.min(bounds.width, bounds.height);
-    if (!scale) return;
-    const distance = Math.hypot(event.clientX - bounds.left - bounds.width / 2,
-      event.clientY - bounds.top - bounds.height / 2) * 112 / scale;
-    const index = radii.findIndex(radius => Math.abs(radius - distance) <= 6.5);
-    if (index >= 0) toggle(PULSE_RINGS[index]);
-  });
-
-  function refresh(): void {
-    play.setAttribute('aria-pressed', String(pulse.armed));
-    PULSE_RINGS.forEach((ring, index) => {
-      const button = buttons[index];
-      if (density[index].value !== pulse.settings[ring]) density[index].setValue(pulse.settings[ring]);
-      const pitch = pulse.pitch(ring);
-      const note = pitch === undefined ? '—' : nameOfPitch(pitch % 12);
-      if (button.textContent !== note) button.textContent = note;
-      button.setAttribute('aria-label', labels[ring] + ', ' + note);
-      button.setAttribute('aria-pressed', String(!pulse.isMuted(ring)));
-    });
+  function draw(now: number): void {
+    frame = 0;
     const ctx = display.getContext('2d');
-    if (!ctx) return;
-    const size = display.width;
-    ctx.clearRect(0, 0, size, size);
-    ctx.save();
-    ctx.scale(size / 112, size / 112);
-    ctx.translate(56, 56);
+    if (!ctx || !display.isConnected) return;
+    ctx.fillStyle = paper;
+    ctx.fillRect(0, 0, 176, 176);
     const count = pulse.settings.steps;
-    const playhead = pulse.currentStep === undefined ? -1 : (pulse.currentStep % count + count) % count;
+    const step = pulse.currentStep;
+    const position = step === undefined ? -1 : (step % count + count) % count;
+    const impulse = reduced.matches ? 0 : Math.max(0, 1 - (now - changedAt) / 150);
     PULSE_RINGS.forEach((ring, index) => {
       const radius = radii[index];
       const muted = pulse.isMuted(ring);
+      ctx.strokeStyle = ink;
+      ctx.setLineDash(muted ? [1, 5] : [1, 2]);
       ctx.beginPath();
-      ctx.strokeStyle = axis;
-      ctx.lineWidth = 0.75;
-      ctx.arc(0, 0, radius, 0, 2 * Math.PI);
+      ctx.arc(88, 88, radius, 0, Math.PI * 2);
       ctx.stroke();
-      for (let step = 0; step < count; step++) {
-        const angle = 2 * Math.PI * step / count - Math.PI / 2;
-        const hit = pulse.hasHit(ring, step) && !muted;
-        const playing = playhead === step && pulse.currentHits.includes(ring);
-        ctx.beginPath();
-        ctx.arc(Math.cos(angle) * radius, Math.sin(angle) * radius, playing ? 4.8 : hit ? 3.3 : 1.8, 0, 2 * Math.PI);
-        ctx.fillStyle = playing ? active : hit ? colors[index] : axis;
-        ctx.fill();
-        if (playhead === step && !playing) {
-          ctx.strokeStyle = active;
-          ctx.stroke();
+      for (let i = 0; i < count; i++) {
+        const angle = Math.PI * 2 * i / count - Math.PI / 2;
+        const x = Math.round(88 + Math.cos(angle) * radius);
+        const y = Math.round(88 + Math.sin(angle) * radius);
+        const hit = !muted && pulse.hasHit(ring, i);
+        const playing = i === position && pulse.currentHits.includes(ring);
+        const size = playing ? 8 + Math.floor(impulse * 5) : hit ? 6 : 2;
+        ctx.fillStyle = playing || hit ? blue : ink;
+        ctx.fillRect(x - (size >> 1), y - (size >> 1), size, size);
+        if (i === position) {
+          ctx.setLineDash([]);
+          ctx.strokeStyle = blue;
+          ctx.strokeRect(x - 7.5, y - 7.5, 15, 15);
         }
       }
     });
-    ctx.restore();
+    if (impulse && pulse.currentHits.length && step !== undefined) frame = requestAnimationFrame(draw);
+  }
+
+  function refresh(): void {
+    const armed = String(pulse.armed);
+    if (play.getAttribute('aria-pressed') !== armed) {
+      play.setAttribute('aria-pressed', armed);
+      play.textContent = pulse.armed ? 'Stop' : 'Start';
+    }
+    const current = pulse.currentStep;
+    if (current !== lastStep) {
+      lastStep = current;
+      changedAt = performance.now();
+      panel.dataset.step = current === undefined ? '' : String(current % pulse.settings.steps + 1);
+    }
+    PULSE_RINGS.forEach((ring, index) => {
+      const { row, note, mute, density } = rows[index];
+      const muted = pulse.isMuted(ring);
+      row.toggleAttribute('data-muted', muted);
+      mute.setAttribute('aria-pressed', String(muted));
+      if (density.value !== pulse.settings[ring]) density.setValue(pulse.settings[ring]);
+      const pitch = pulse.pitch(ring);
+      const text = pitch === undefined ? '—' : nameOfPitch(pitch) + (Math.floor(pitch / 12) - 1);
+      if (note.value !== text) note.value = text;
+    });
+    if (!frame) frame = requestAnimationFrame(draw);
   }
 
   refresh();
-  return { refresh, releaseInputs: () => { for (const knob of [steps, ...density]) knob.cancelDrag(); } };
+  return {
+    refresh,
+    releaseInputs() {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      for (const knob of [steps, octave, ...rows.map(row => row.density)]) knob.cancelDrag();
+    },
+  };
 }

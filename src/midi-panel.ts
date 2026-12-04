@@ -25,7 +25,7 @@ export function setupMidiPanel(
     return setupLiveNetwork(silence, transportChanged, sessionChanged);
   }
   const transport = setupInternalTransport(transportChanged);
-  const routes = get('midi-routes');
+  const upperRoute = get('midi-upper-route');
   const lowerRoute = get('midi-lower-route');
   const primaryLabel = get('midi-primary-label');
   const clockSettings = get('midi-clock-settings');
@@ -132,7 +132,7 @@ export function setupMidiPanel(
     try {
       access = await navigator.requestMIDIAccess();
       access.addEventListener('statechange', () => updatePorts());
-      routes.hidden = clockSettings.hidden = false;
+      upperRoute.hidden = clockSettings.hidden = false;
       setupMidiRouting(value => {
         shared = value;
         applyRoutes();

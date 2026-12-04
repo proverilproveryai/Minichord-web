@@ -1,6 +1,6 @@
-import type { ArpStep, PerformanceEvent } from '../../src/performance-events.ts';
-import { SharedHarmony, type Harmony, type NoteEvent, type PlayingWindow } from '../../src/instrument.ts';
-import type { TransportSnapshot } from '../../src/transport.ts';
+import type { ArpStep, PerformanceEvent } from '../../performance-events.ts';
+import { SharedHarmony, type Harmony, type NoteEvent, type PlayingWindow } from '../../instrument.ts';
+import type { TransportSnapshot } from '../../transport.ts';
 
 export const timeNow = () => performance.timeOrigin + performance.now();
 

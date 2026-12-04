@@ -1,6 +1,7 @@
 import { DEFAULT_OUTPUT_LEVEL, DEFAULT_WINDOW_VOLUME, type Synth } from './audio.ts';
-import { filterSetting, FX_DEFAULTS, INSERT_SLOTS, type InsertSlot } from './effects.ts';
+import { FX_DEFAULTS, INSERT_SLOTS, type InsertSlot } from './effects.ts';
 import { INSERT_DEFAULTS, INSERT_EFFECTS, type InsertEffect, type InsertSettings } from './insert-effects.ts';
+import { mountFilterEditor } from './filter-ui.ts';
 import { PLAYING_WINDOWS } from './instrument.ts';
 import { createKnob, renderKnobs } from './module-knobs.ts';
 import { SYNTH_SLOTS, type SynthSlot } from './synth-patch.ts';
@@ -40,18 +41,8 @@ function mountEffects(synth: Synth): void {
   const tabs = sections.map(section => element<HTMLButtonElement>('tab-fx-' + section));
   const panels = sections.map(section => element('fx-' + section));
   const channel = element<HTMLSelectElement>('fx-channel');
-  const filter = createKnob({
-    label: 'LPF / HPF', reset: FX_DEFAULTS.filter, min: -100, max: 100,
-    format(value) {
-      const { frequency, type } = filterSetting(value);
-      if (type === 'bypass') return 'Обход';
-      return (type === 'lowpass' ? 'LPF ' : 'HPF ') + frequency + ' Гц';
-    },
-  }, synth.effects.settings[slot].filter, value => {
-    synth.effects.settings[slot].filter = value;
-    synth.effects.update(slot, 'filter');
-  });
-  element('fx-filter-knobs').append(filter.element);
+  const syncFilter = mountFilterEditor(element('fx-filter-knobs'), () => synth.effects.settings[slot].filter,
+    () => synth.effects.update(slot, 'filter'), () => synth.effects.sampleRate);
   const division = element<HTMLSelectElement>('delay-division');
   division.addEventListener('change', () => {
     synth.effects.settings[slot].delay.division = Number(division.value);
@@ -98,9 +89,8 @@ function mountEffects(synth: Synth): void {
   };
 
   function showChannel(): void {
-    filter.cancelDrag();
     const settings = synth.effects.settings[slot];
-    filter.setValue(settings.filter);
+    syncFilter();
     for (const insert of INSERT_SLOTS) syncInsert(insert);
     division.value = String(settings.delay.division);
     cancels.get('delay')?.();

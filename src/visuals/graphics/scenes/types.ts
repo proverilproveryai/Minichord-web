@@ -1,6 +1,6 @@
 import type { GraphicsState } from '../state.ts';
 import type { Drawing, Ink } from '../drawing.ts';
-import { CHORDS, type Harmony } from '../../../src/instrument.ts';
+import { CHORDS, type Harmony } from '../../../instrument.ts';
 
 export type SceneId = 'atlas' | 'score' | 'raster';
 export type SceneFrame = {

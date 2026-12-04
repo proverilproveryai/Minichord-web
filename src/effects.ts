@@ -1,3 +1,4 @@
+import { createFilter, FILTER_DEFAULTS } from './filter.ts';
 import { loadFaustEffect } from './faust-audio.ts';
 import { createTailLimiter, effectGains, type MixMode } from './effect-mix.ts';
 import { createInsertSettings, createInsertStage, type CreateShimmerNode } from './insert-effects.ts';
@@ -6,12 +7,12 @@ import { SYNTH_SLOTS, type SynthSlot } from './synth-patch.ts';
 export const INSERT_SLOTS = ['FX1', 'FX2', 'FX3'] as const;
 export type InsertSlot = (typeof INSERT_SLOTS)[number];
 export const FX_DEFAULTS = {
-  filter: 0,
+  filter: FILTER_DEFAULTS,
   delay: { mix: 0, division: 0.75, feedback: 35 },
   reverb: { level: 0, tail: 1.8 },
 };
 const createSettings = () => ({
-  filter: FX_DEFAULTS.filter,
+  filter: { ...FX_DEFAULTS.filter },
   inserts: { FX1: createInsertSettings(), FX2: createInsertSettings(), FX3: createInsertSettings() },
   delay: { ...FX_DEFAULTS.delay },
   reverb: { ...FX_DEFAULTS.reverb },
@@ -21,49 +22,6 @@ type EffectFactory = Awaited<ReturnType<typeof loadFaustEffect>>;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 export const delaySeconds = (division: number, bpm: number) => clamp(60 * division / bpm, 0.005, 3);
-
-export function filterSetting(value: number) {
-  if (value === 0) return { type: 'bypass', frequency: 0 } as const;
-  return value < 0
-    ? { type: 'lowpass', frequency: Math.round(16000 * (200 / 16000) ** (-value / 100)) } as const
-    : { type: 'highpass', frequency: Math.round(25 * (4000 / 25) ** (value / 100)) } as const;
-}
-
-function createFilter(context: AudioContext, input: AudioNode) {
-  const output = context.createGain();
-  const dry = context.createGain();
-  input.connect(dry).connect(output);
-  function branch(type: BiquadFilterType) {
-    const node = context.createBiquadFilter();
-    const mix = context.createGain();
-    node.type = type;
-    node.Q.value = -3;
-    mix.gain.value = 0;
-    input.connect(node).connect(mix).connect(output);
-    return { node, mix };
-  }
-  const filters = { lowpass: branch('lowpass'), highpass: branch('highpass') };
-  let previous: ReturnType<typeof filterSetting>['type'] = 'bypass';
-  return {
-    output,
-    update(value: number) {
-      const { type, frequency } = filterSetting(value);
-      const now = context.currentTime;
-      if (type !== 'bypass') {
-        const cutoff = Math.min(frequency, context.sampleRate * 0.45);
-        const param = filters[type].node.frequency;
-        if (type === previous) param.setTargetAtTime(cutoff, now, 0.015);
-        else param.setValueAtTime(cutoff, now);
-      }
-      if (type !== previous) {
-        dry.gain.setTargetAtTime(Number(type === 'bypass'), now, 0.015);
-        filters.lowpass.mix.gain.setTargetAtTime(Number(type === 'lowpass'), now, 0.015);
-        filters.highpass.mix.gain.setTargetAtTime(Number(type === 'highpass'), now, 0.015);
-        previous = type;
-      }
-    },
-  };
-}
 
 async function createAmbience(context: AudioContext, input: AudioNode, factory: EffectFactory, mode: MixMode) {
   const output = context.createGain();
@@ -115,10 +73,12 @@ export class EffectsBus {
   readonly settings = { A: createSettings(), B: createSettings() };
   onInsertStatus?: (slot: SynthSlot, insert: InsertSlot) => void;
   private tempo = 120;
+  sampleRate = 48_000;
   private shimmerFactory?: ReturnType<typeof loadFaustEffect>;
   private chains: Partial<Record<SynthSlot, Awaited<ReturnType<typeof createChain>>>> = {};
 
   async connect(context: AudioContext, slots: Record<SynthSlot, GainNode>, mix: AudioNode): Promise<void> {
+    this.sampleRate = context.sampleRate;
     const [delay, reverb] = await Promise.all([loadFaustEffect('delay'), loadFaustEffect('reverb')]);
     // The generator registers its AudioWorklet processor on first use.
     // Serialize creation so simultaneous Shimmer selections share registration.
@@ -143,7 +103,10 @@ export class EffectsBus {
   setTempo(bpm: number): void {
     if (!Number.isFinite(bpm) || bpm <= 0 || this.tempo === bpm) return;
     this.tempo = bpm;
-    for (const slot of SYNTH_SLOTS) this.updateDelayTime(slot);
+    for (const slot of SYNTH_SLOTS) {
+      this.updateDelayTime(slot);
+      this.chains[slot]?.filter.setRate(this.settings[slot].filter, bpm);
+    }
   }
 
   insertStatus(slot: SynthSlot, insert: InsertSlot) {
@@ -161,7 +124,7 @@ export class EffectsBus {
     }
     switch (section) {
       case 'filter':
-        chain.filter.update(settings.filter);
+        chain.filter.update(settings.filter, this.tempo);
         break;
       case 'delay':
         this.updateDelayTime(slot);
