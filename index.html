@@ -19,8 +19,6 @@
       <p>На iPhone и iPad добавьте страницу на экран «Домой». Запуск со значка открывает игровой интерфейс на весь экран, без адресной строки Chrome.</p>
     </div>
     <button type="button" class="primary" id="enter-fullscreen">Открыть инструмент</button>
-    <button type="button" id="launcher-fullscreen" hidden>На весь экран</button>
-    <p id="fullscreen-status" role="status" hidden></p>
     <a id="download-live" href="%BASE_URL%downloads/" hidden>Скачать .amxd и настроить Ableton Live</a>
     <details id="live-help" hidden>
       <summary>Подключение к Ableton Live по Wi-Fi</summary>
@@ -38,6 +36,10 @@
     <main class="instrument">
       <header class="masthead">
         <h1>webchordus</h1>
+        <div class="screen-actions">
+          <button type="button" id="instrument-fullscreen" hidden>На весь экран</button>
+          <button type="button" id="back-to-launcher">Выйти из игры</button>
+        </div>
         <div class="scale-controls" role="group" aria-label="Тональность">
           <select id="scale-tonic" aria-label="Тоника"></select>
           <select id="scale-mode" aria-label="Лад"></select>
@@ -123,7 +125,6 @@
           </div>
         </details>
         <div id="live-session-settings" hidden></div>
-        <button type="button" id="back-to-launcher">Выбор режима</button>
       </section>
       <section id="live-start" class="settings" aria-labelledby="live-pair-heading" hidden>
         <section id="live-session-card" aria-labelledby="live-pair-heading">
@@ -237,7 +238,10 @@
   <template id="chord-module-template">
     <div class="chords">
       <div class="display">
-        <output class="harmony" aria-label="Текущий аккорд">C</output>
+        <div class="chord-readout">
+          <output class="harmony" aria-label="Текущий аккорд">C</output>
+          <output class="chord-notes" aria-label="Звучащие ноты аккорда"></output>
+        </div>
         <button type="button" class="hold" aria-pressed="false">Hold</button>
         <button type="button" class="sharp" aria-label="Повысить на полутон" aria-pressed="false">♯</button>
       </div>

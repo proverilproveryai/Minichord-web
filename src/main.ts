@@ -10,19 +10,32 @@ const standalone = matchMedia('(display-mode: standalone)').matches ||
   (navigator as Navigator & { standalone?: boolean }).standalone === true;
 const entry = document.querySelector<HTMLElement>('#entry')!;
 const enter = document.querySelector<HTMLButtonElement>('#enter-fullscreen')!;
-const fullscreen = document.querySelector<HTMLButtonElement>('#launcher-fullscreen')!;
 const template = document.querySelector<HTMLTemplateElement>('#instrument-template')!;
 const root = document.documentElement;
 let application: HTMLElement | undefined;
 let instrument: ReturnType<typeof mountInstrument> | undefined;
+let fullscreen: HTMLButtonElement | undefined;
+
+function syncFullscreen(): void {
+  if (fullscreen) fullscreen.hidden = standalone || !document.fullscreenEnabled || Boolean(document.fullscreenElement);
+}
+
+function requestFullscreen(): void {
+  if (!standalone && document.fullscreenEnabled && !document.fullscreenElement) {
+    void root.requestFullscreen().catch(syncFullscreen);
+  }
+}
 
 function showInstrument(): void {
+  root.dataset.playing = '';
   if (!application) {
     application = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
     application.dataset.enter = '';
     document.body.append(application);
     instrument = mountInstrument(false, mountPerformanceVisual(application, 'atlas', true));
     application.querySelector('#back-to-launcher')!.addEventListener('click', leaveInstrument);
+    fullscreen = application.querySelector<HTMLButtonElement>('#instrument-fullscreen')!;
+    fullscreen.addEventListener('click', requestFullscreen);
     const sound = application.querySelector<HTMLButtonElement>('#audio')!;
     if (typeof AudioContext !== 'function') {
       sound.disabled = true;
@@ -31,6 +44,7 @@ function showInstrument(): void {
   }
   entry.hidden = true;
   application.hidden = false;
+  syncFullscreen();
   window.scrollTo(0, 0);
   if (!live) instrument?.openChords();
 }
@@ -38,9 +52,10 @@ function showInstrument(): void {
 function leaveInstrument(): void {
   instrument?.silence();
   if (application) application.hidden = true;
-  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  delete root.dataset.playing;
   entry.hidden = false;
-  enter.focus();
+  enter.focus({ preventScroll: true });
+  if (document.fullscreenElement) void document.exitFullscreen().catch(syncFullscreen);
 }
 
 if (!live) {
@@ -51,10 +66,9 @@ if (!live) {
 }
 
 enter.textContent = standalone && !live ? 'Играть автономно' : 'Открыть инструмент';
-enter.addEventListener('click', showInstrument);
-fullscreen.hidden = standalone || !document.fullscreenEnabled;
-fullscreen.addEventListener('click', async () => {
-  try { await root.requestFullscreen(); } catch { /* The instrument also works in a browser window. */ }
+enter.addEventListener('click', () => {
+  requestFullscreen();
   showInstrument();
 });
+document.addEventListener('fullscreenchange', syncFullscreen);
 if (standalone && live) showInstrument();

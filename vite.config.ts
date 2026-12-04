@@ -3,7 +3,7 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   build: {
     rollupOptions: {
-      input: ['index.html', 'downloads/index.html', 'projection.html'],
+      input: ['index.html', 'downloads/index.html'],
     },
   },
 });

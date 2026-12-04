@@ -163,35 +163,7 @@ test('pulse module contributes note events and fits the lower playing area', asy
   await expect(stage(page)).toHaveAttribute('data-voices', '0');
 });
 
-test('projects a live session and reconnects after reload', async ({ page, context, browserName }) => {
-  await loadSurface(page, 'raster');
-  const receiving = context.waitForEvent('page');
-  await page.getByRole('button', { name: 'Вынести проекцию' }).click();
-  const viewer = await receiving;
-  await expect(viewer.locator('.projection-status')).toBeHidden();
-  await expect(viewer.locator('.graphic-chord')).toHaveText('C');
-  await page.bringToFront();
-  await page.locator('.key').filter({ hasText: /^Dm$/ }).focus();
-  await page.keyboard.down('Space');
-  await expect(viewer.locator('.graphic-chord')).toHaveText('Dm');
-  await expect(stage(viewer)).toHaveAttribute('data-voices', '4');
-  await page.keyboard.up('Space');
-  await expect(stage(viewer)).toHaveAttribute('data-voices', '0');
-
-  await viewer.reload();
-  await expect(viewer.locator('.projection-status')).toBeHidden();
-  await expect(viewer.locator('.graphic-chord')).toHaveText('Dm');
-  await viewer.getByRole('button', { name: 'На весь экран' }).click();
-  await expect(viewer.locator('#projection')).toHaveClass(/view-fullscreen/);
-  await shot(viewer, browserName + '-raster-projection');
-  await viewer.getByRole('button', { name: 'Выйти из проекции' }).click();
-  await expect(viewer.locator('#projection')).not.toHaveClass(/view-fullscreen/);
-  await page.close();
-  await expect(viewer.locator('.projection-status')).toHaveText('Ожидание инструмента');
-  await expect(viewer.locator('.projection-status')).toBeVisible();
-});
-
-test('uses responsive fallback graphics and immersive escape when APIs are unavailable', async ({ page }) => {
+test('uses canvas fallback when WebGL is unavailable', async ({ page }) => {
   await page.addInitScript(() => {
     const getContext = HTMLCanvasElement.prototype.getContext;
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
@@ -199,15 +171,9 @@ test('uses responsive fallback graphics and immersive escape when APIs are unava
         return type.startsWith('webgl') ? null : Reflect.apply(getContext, this, [type, ...args]);
       },
     });
-    Object.defineProperty(document, 'fullscreenEnabled', { value: false });
-    window.open = () => null;
   });
   await loadSurface(page, 'atlas');
   await expect(page.locator('.graphic')).toHaveAttribute('data-renderer', 'canvas2d');
-  await page.getByRole('button', { name: 'Вынести проекцию' }).click();
-  await expect(stage(page)).toHaveClass(/immersive/);
-  await page.keyboard.press('Escape');
-  await expect(stage(page)).not.toHaveClass(/immersive/);
   await page.locator('.key').filter({ hasText: /^Dm$/ }).press('Space');
   await expect(page.locator('.graphic-chord')).toHaveText('Dm');
 });

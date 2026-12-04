@@ -8,10 +8,11 @@ export function setupModulePicker(
   const options = picker.querySelector<HTMLElement>('.module-options')!;
   const choices = [...options.querySelectorAll<HTMLButtonElement>('button[data-kind]')];
   const label = 'Модуль — ' + host.getAttribute('aria-label');
+  const viewport = window.visualViewport;
+  const compact = matchMedia('(max-width: 620px), (max-height: 580px)');
   options.id = slot + '-module-options';
   toggle.setAttribute('aria-controls', options.id);
   document.getElementById('module-menu-layer')!.append(options);
-  const viewport = window.visualViewport;
 
   function position(): void {
     if (options.hidden) return;
@@ -21,21 +22,24 @@ export function setupModulePicker(
     const top = (viewport?.offsetTop ?? 0) + margin;
     const right = left + (viewport?.width ?? window.innerWidth) - margin * 2;
     const bottom = top + (viewport?.height ?? window.innerHeight) - margin * 2;
-    const width = Math.min(Math.max(rect.width, 144), Math.max(0, right - left));
+    const width = Math.min(compact.matches ? 360 : Math.max(rect.width, 178), Math.max(0, right - left));
     options.style.width = width + 'px';
-    options.style.left = Math.max(left, Math.min(rect.left, right - width)) + 'px';
-    const below = Math.max(0, bottom - Math.max(top, rect.bottom));
-    const above = Math.max(0, Math.min(rect.top, bottom) - top);
+    options.style.left = (compact.matches ? left + (right - left - width) / 2
+      : Math.max(left, Math.min(rect.left, right - width))) + 'px';
+    const below = Math.max(0, bottom - Math.max(top, rect.bottom) - 4);
+    const above = Math.max(0, Math.min(rect.top, bottom) - top - 4);
     const fullHeight = options.scrollHeight + 2;
-    const aboveAnchor = fullHeight > below && above > below;
-    const height = Math.min(fullHeight, aboveAnchor ? above : below);
+    const useAbove = compact.matches ? above >= Math.min(fullHeight, below) : fullHeight > below && above > below;
+    const height = Math.min(fullHeight, useAbove ? above : below);
     options.style.maxHeight = height + 'px';
-    options.style.top = (aboveAnchor ? Math.min(rect.top, bottom) - height : Math.max(top, rect.bottom)) + 'px';
+    options.style.top = (useAbove ? Math.min(rect.top, bottom) - height - 4 : Math.max(top, rect.bottom + 4)) + 'px';
   }
 
-  function close(): void {
+  function close(restore = false): void {
+    if (options.hidden) return;
     options.hidden = true;
     toggle.setAttribute('aria-expanded', 'false');
+    if (restore) toggle.focus({ preventScroll: true });
   }
 
   function open(focus: boolean): void {
@@ -47,32 +51,36 @@ export function setupModulePicker(
 
   toggle.addEventListener('click', event => {
     if (options.hidden) open(event.detail === 0);
-    else close();
+    else close(true);
   });
   for (const choice of choices) {
-    choice.addEventListener('click', event => {
-      close();
+    choice.addEventListener('click', () => {
+      close(true);
       onSelect(choice.dataset.kind as ModuleKind);
-      if (event.detail === 0) toggle.focus();
     });
   }
 
   function navigate(event: KeyboardEvent): void {
     if (event.key === 'Escape' && !options.hidden) {
       event.preventDefault();
-      close();
-      toggle.focus();
+      event.stopPropagation();
+      close(true);
       return;
     }
     const direction = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
-    if (!direction) return;
+    const endpoint = event.key === 'Home' ? choices[0] : event.key === 'End' ? choices.at(-1) : undefined;
+    if (!direction && !endpoint) return;
     event.preventDefault();
-    if (options.hidden) open(true);
-    else {
-      const current = choices.findIndex(choice => choice === document.activeElement);
-      choices[(Math.max(0, current) + direction + choices.length) % choices.length].focus();
+    if (options.hidden) {
+      open(true);
+      endpoint?.focus();
+      return;
     }
+    const current = choices.indexOf(document.activeElement as HTMLButtonElement);
+    const index = (Math.max(0, current) + direction + choices.length) % choices.length;
+    (endpoint ?? choices[index]).focus();
   }
+
   const contains = (node: Node) => picker.contains(node) || options.contains(node);
   for (const element of [picker, options]) {
     element.addEventListener('keydown', navigate);

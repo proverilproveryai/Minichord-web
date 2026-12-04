@@ -130,6 +130,10 @@ export class Instrument {
     return this.shared.roots;
   }
 
+  get soundingChord(): readonly number[] {
+    return this.chord;
+  }
+
   harpNote(string: number): number | undefined {
     const { octave, octaves, order } = this.harpSettings;
     if (string < 0 || string >= octaves * 3) return;

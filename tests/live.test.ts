@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { WebSocket } from 'ws';
-import { receiverNetwork, startReceiver } from '../max/receiver.mjs';
+import { receiverHosts, receiverNetwork, startReceiver } from '../max/receiver.mjs';
 import { LiveTransport } from '../src/live-transport.ts';
 
 function session(url: URL, cookie: string, origin = url.origin, autoPong = true) {
@@ -58,6 +58,21 @@ test('advertises Wi-Fi over macOS virtual interfaces and keeps their IPs as fall
     addresses: ['10.50.60.205', '198.18.0.1', '172.19.0.1', '10.50.60.210'],
     lanAddress: undefined,
   });
+});
+
+test('prefers the Wi-Fi address over Windows tunnels and puts it before mDNS', () => {
+  const ip = (address: string) => [{ family: 'IPv4', internal: false, address }];
+  const { addresses, lanAddress } = receiverNetwork({
+    'happ-xray': ip('172.19.0.1'),
+    'Other adapter': ip('10.0.42.1'),
+    'ZeroTier One': ip('10.50.60.210'),
+    'Беспроводная сеть 2': ip('192.168.0.12'),
+  });
+  assert.equal(lanAddress, '192.168.0.12');
+  assert.equal(addresses[0], lanAddress);
+  assert.deepEqual(receiverHosts(addresses, 'ready').slice(0, 2), [lanAddress, 'webchordus.local']);
+  assert.deepEqual(receiverHosts(addresses, 'unavailable'), addresses);
+  assert.equal(receiverNetwork({ 'happ-xray': ip('172.19.0.1') }).lanAddress, undefined);
 });
 
 test('serves the instrument and accepts just one approved browser with the matching origin', async t => {

@@ -15,6 +15,7 @@ const template = document.getElementById('instrument-template') as HTMLTemplateE
 const shell = template.content.cloneNode(true) as DocumentFragment;
 const instrument = shell.querySelector<HTMLElement>('.instrument')!;
 instrument.dataset.enter = '';
+instrument.querySelector('.screen-actions')?.remove();
 instrument.querySelector<HTMLElement>('#upper-window')!.tabIndex = -1;
 const brand = instrument.querySelector('h1')!;
 const heading = document.createElement('span');

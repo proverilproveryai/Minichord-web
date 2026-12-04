@@ -4,7 +4,7 @@ import { defineConfig } from 'vite';
 
 const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const root = fromRoot('./lab/');
-const pages = ['index', 'atlas', 'score', 'raster', 'projection'];
+const pages = ['index', 'atlas', 'score', 'raster'];
 
 export default defineConfig({
   root,

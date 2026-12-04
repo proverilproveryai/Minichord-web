@@ -31,15 +31,44 @@ export function mountPlayingWindow(
 ): ModuleView & { silence: (keepArpArmed?: boolean) => void } {
   const template = document.querySelector<HTMLTemplateElement>('#module-window-template')!;
   host.append(template.content.cloneNode(true));
+  const main = host.querySelector<HTMLElement>('.module-main')!;
   const content = host.querySelector<HTMLElement>('.module-content')!;
   const knobs = host.querySelector<HTMLElement>('.module-knobs')!;
   const instrument = new Instrument(slot, shared);
   const picker = arp ? setupModulePicker(host, slot, select) : undefined;
+  let closeParameters = () => {};
   if (!picker) {
     const caption = document.createElement('span');
     caption.className = 'module-name';
     caption.textContent = 'Аккорды';
     host.querySelector('.module-picker')!.replaceWith(caption);
+  }
+  const toolbar = document.createElement('div');
+  toolbar.className = 'module-toolbar';
+  toolbar.append(main.firstElementChild!);
+  main.prepend(toolbar);
+  if (document.documentElement.hasAttribute('data-production')) {
+    const parameters = document.createElement('button');
+    parameters.className = 'module-parameters';
+    parameters.type = 'button';
+    parameters.textContent = 'Параметры';
+    knobs.id = slot + '-parameters';
+    parameters.setAttribute('aria-controls', knobs.id);
+    toolbar.append(parameters);
+    const compact = matchMedia('(max-width: 620px), (max-height: 640px)');
+    function setOpen(open: boolean): void {
+      host.toggleAttribute('data-parameters', open);
+      parameters.setAttribute('aria-expanded', String(open));
+      parameters.textContent = open ? 'К игре' : 'Параметры';
+    }
+    function layout(): void {
+      setOpen(false);
+      (compact.matches ? main : host).append(knobs);
+    }
+    closeParameters = () => setOpen(false);
+    parameters.addEventListener('click', () => setOpen(!host.hasAttribute('data-parameters')));
+    compact.addEventListener('change', layout);
+    layout();
   }
   let current = initial;
   let view = mount(initial);
@@ -76,6 +105,7 @@ export function mountPlayingWindow(
     if (next === current) return;
     silence();
     silenceAudio();
+    closeParameters();
     current = next;
     view = mount(current);
     syncArps();
@@ -220,14 +250,24 @@ function mountChords(
   host.replaceChildren(template.content.cloneNode(true));
   const matrix = host.querySelector<HTMLElement>('.matrix')!;
   const harmony = host.querySelector<HTMLOutputElement>('.harmony')!;
+  const sounding = host.querySelector<HTMLOutputElement>('.chord-notes')!;
   const hold = host.querySelector<HTMLButtonElement>('.hold')!;
   const sharp = host.querySelector<HTMLButtonElement>('.sharp')!;
-  const keys: { button: HTMLButtonElement; column: number; row: number; suffix: string }[] = [];
+  const keys: { button: HTMLButtonElement; name: HTMLElement; column: number; row: number; suffix: string }[] = [];
   const controls = playingButtons(dispatch, paint);
 
   function paint(): void {
     const pressed = controls.pressed();
-    for (const { button } of keys) button.classList.toggle('active', pressed.has(button));
+    const notes = instrument.soundingChord;
+    for (const { button } of keys) {
+      const active = pressed.has(button);
+      const held = !active && instrument.hold && notes.length > 0 && button.classList.contains('selected');
+      button.classList.toggle('active', active);
+      button.classList.toggle('held', held);
+      button.setAttribute('aria-pressed', String(active || held));
+    }
+    const readout = notes.map(note => nameOfPitch(note) + (Math.floor(note / 12) - 1)).join(' ');
+    if (sounding.value !== readout) sounding.value = readout;
     sharp.setAttribute('aria-pressed', String(pressed.has(sharp)));
     hold.setAttribute('aria-pressed', String(instrument.hold));
   }
@@ -235,9 +275,12 @@ function mountChords(
   function refresh(): void {
     const current = instrument.harmony;
     if (harmony.value !== current.label) harmony.value = current.label;
-    for (const { button, column, row, suffix } of keys) {
+    for (const { button, name, column, row, suffix } of keys) {
       const label = nameOfPitch(instrument.roots[column]) + suffix;
-      if (button.textContent !== label) button.textContent = label;
+      if (name.textContent !== label) {
+        name.textContent = label;
+        button.setAttribute('aria-label', label);
+      }
       const selected = (current.column === column && Boolean(current.mask & row)) || current.slash === column;
       button.classList.toggle('selected', selected);
     }
@@ -250,8 +293,11 @@ function mountChords(
       button.type = 'button';
       button.className = 'key';
       button.dataset.row = String(mask);
+      const name = document.createElement('span');
+      if (column === 0) button.dataset.rowLabel = label;
+      button.append(name);
       matrix.append(button);
-      keys.push({ button, row: mask, column, suffix: label === 'Maj' ? '' : label === 'Min' ? 'm' : '7' });
+      keys.push({ button, name, row: mask, column, suffix: label === 'Maj' ? '' : label === 'Min' ? 'm' : '7' });
       controls.bind(button, id => ({ type: 'down', id, control: { kind: 'chord', row: mask, column } }));
     });
   }
@@ -286,6 +332,7 @@ function mountHarp(
   harp.setAttribute('aria-label', 'Струны арфы');
   host.replaceChildren(harp);
   const strings: HTMLButtonElement[] = [];
+  const pitches: { name: HTMLElement; octave: HTMLElement }[] = [];
   const active = new Map<number, number>();
   const controls = playingButtons(dispatch, paint);
 
@@ -307,7 +354,11 @@ function mountHarp(
       const label = 'Струна ' + (index + 1);
       const unavailable = note === undefined;
       const pitch = unavailable ? '' : nameOfPitch(note) + (Math.floor(note / 12) - 1);
-      if (button.textContent !== pitch) button.textContent = pitch;
+      const { name, octave } = pitches[index];
+      if (name.textContent + octave.textContent !== pitch) {
+        name.textContent = unavailable ? '' : nameOfPitch(note);
+        octave.textContent = unavailable ? '' : String(Math.floor(note / 12) - 1);
+      }
       // Changing the tab order leaves an already focused string able to receive keyup.
       button.tabIndex = unavailable ? -1 : 0;
       button.setAttribute('aria-disabled', String(unavailable));
@@ -367,6 +418,13 @@ function mountHarp(
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'string';
+    const label = document.createElement('span');
+    label.className = 'string-pitch';
+    const name = document.createElement('span');
+    const octave = document.createElement('sup');
+    label.append(name, octave);
+    button.append(label);
+    pitches.push({ name, octave });
     harp.append(button);
     strings.push(button);
     controls.bind(button, id => ({ type: 'string', id, string: index }), false);

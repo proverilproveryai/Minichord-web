@@ -77,18 +77,68 @@ test('photographs and plays the four main surfaces', async ({ page, browserName 
   await noOverflow(page);
 });
 
-test('Atlas projects without closing the instrument', async ({ page, context }) => {
+test('full screen uses the whole instrument and has a visible exit', async ({ page }) => {
+  await page.goto('/');
+  const supported = await page.evaluate(() => Boolean(document.fullscreenEnabled));
+  await page.locator('#enter-fullscreen').click();
+  await expect(page.locator('#back-to-launcher')).toBeInViewport();
+  await expect(page.locator('.visual button', { hasText: /На весь экран|Вынести проекцию/ })).toHaveCount(0);
+  if (supported) {
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.tagName)).toBe('HTML');
+    await page.evaluate(() => document.exitFullscreen());
+    await expect(page.locator('.instrument')).toBeVisible();
+    await expect(page.locator('#instrument-fullscreen')).toBeInViewport();
+    await page.locator('#instrument-fullscreen').click();
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.tagName)).toBe('HTML');
+  }
+  await page.locator('.hold').click();
+  await page.getByRole('button', { name: 'Dm', exact: true }).press('Space');
+  await expect(page.locator('.key.held')).toHaveCount(1);
+  await page.locator('#back-to-launcher').click();
+  await expect(page.locator('#entry')).toBeVisible();
+  await expect(page.locator('.instrument')).toBeHidden();
+  await expect(visual(page)).toHaveAttribute('data-voices', '0');
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
+});
+
+test('320px instrument switches modules without scrolling the page or releasing an upper chord', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.addInitScript(() => Object.defineProperty(document, 'fullscreenEnabled', { value: false }));
   await open(page);
-  const popup = context.waitForEvent('page');
-  await page.getByRole('button', { name: 'Вынести проекцию' }).click();
-  const projection = await popup;
-  await expect(projection.locator('.projection-status')).toBeHidden();
-  await page.bringToFront();
-  await page.locator('.key').filter({ hasText: /^Dm$/ }).press('Space');
-  await expect(projection.locator('.graphic-chord')).toHaveText('Dm');
-  await expect(page.locator('.instrument')).toBeVisible();
-  await projection.getByRole('button', { name: 'На весь экран' }).click();
-  await expect(projection.locator('#projection')).toHaveClass(/view-fullscreen/);
+  await page.locator('.hold').click();
+  await page.getByRole('button', { name: 'Dm', exact: true }).press('Space');
+  await expect(visual(page)).toHaveAttribute('data-voices', '4');
+  await expect(page.locator('.chord-notes')).toHaveText('D3 F3 A3 D4');
+  await expect(page.locator('.key.held')).toHaveCount(1);
+  const string = (await page.locator('.string').first().boundingBox())!;
+  await page.mouse.move(string.x + string.width / 2, string.y + string.height / 2);
+  await page.mouse.down();
+  await expect(visual(page)).toHaveAttribute('data-voices', '5');
+  const picker = page.locator('.module-choice');
+  await picker.press('Enter');
+  const menu = page.locator('#lower-module-options');
+  await expect(menu.locator('[aria-pressed="true"]')).toHaveText('Арфа');
+  await menu.getByRole('button', { name: 'Арфа' }).press('ArrowDown');
+  await menu.getByRole('button', { name: 'Арпеджиатор' }).press('Enter');
+  await expect(picker).toHaveText('Арпеджиатор');
+  await expect(picker).toBeFocused();
+  await expect(menu).toBeHidden();
+  await expect(visual(page)).toHaveAttribute('data-voices', '4');
+  await page.mouse.up();
+  await picker.click();
+  await picker.press('Escape');
+  await expect(menu).toBeHidden();
+  await picker.click();
+  await menu.getByRole('button', { name: 'Арфа' }).click();
+  await expect(page.locator('.string').last()).toBeInViewport();
+  await expect(page.locator('.key').last()).toBeInViewport();
+  await expect(page.locator('#back-to-launcher')).toBeInViewport();
+  await page.locator('#upper-window .module-parameters').click();
+  await expect(page.locator('#upper-parameters')).toBeVisible();
+  await page.locator('#upper-window .module-parameters').click();
+  await expect(page.locator('#upper-parameters')).toBeHidden();
+  await noOverflow(page);
+  expect(await page.evaluate(() => [window.scrollY, document.documentElement.scrollHeight])).toEqual([0, 568]);
 });
 
 test('responsive iPhone and iPad surfaces retain touch controls', async ({ browser, browserName }) => {
@@ -111,6 +161,7 @@ test('responsive iPhone and iPad surfaces retain touch controls', async ({ brows
         await expect(page.locator('.graphic-chord')).toHaveText('Dm');
         await page.locator('.string').nth(3).tap();
         await noOverflow(page);
+        await page.locator('#back-to-launcher').click({ trial: true });
         await screenshot(page, 'mobile-atlas-' + width);
         await euclidean(page);
         await noOverflow(page);

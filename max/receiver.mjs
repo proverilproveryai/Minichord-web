@@ -6,17 +6,25 @@ import { createPairing } from './pairing.mjs';
 import { localHostname, watchLocalAddress } from './local-address.mjs';
 
 export function receiverNetwork(interfaces = networkInterfaces()) {
-  const virtual = /vpn|wireguard|tailscale|zerotier|virtual|hyper-v|vethernet|vmware|vbox|docker|wsl|^(?:feth|utun)\d+$|(?:^|[-_ ])(?:wintun|tun|tap)\d*(?:$|[-_ ])/i;
+  const virtual = /vpn|wireguard|tailscale|zerotier|virtual|hyper-v|vethernet|vmware|vbox|docker|wsl|xray|^(?:feth|utun)\d+$|(?:^|[-_ ])(?:wintun|tun|tap)\d*(?:$|[-_ ])/i;
+  const physical = /wi-?fi|wlan|wireless|ethernet|беспроводн|^en[opxs]?\d|^eth\d/i;
   const candidates = Object.entries(interfaces).flatMap(([name, entries]) => {
     const tunnel = virtual.test(name);
     return (entries ?? []).filter(entry => entry.family === 'IPv4' && !entry.internal)
-      .map(({ address }) => ({ address, tunnel, priority: (tunnel ? 2 : 0) + Number(address.startsWith('169.254.')) }));
+      .map(({ address }) => {
+        const priority = tunnel ? 3 : address.startsWith('169.254.') ? 2 : physical.test(name) ? 0 : 1;
+        return { address, tunnel, priority };
+      });
   });
   candidates.sort((a, b) => a.priority - b.priority);
   return {
     addresses: [...new Set(candidates.map(({ address }) => address))],
     lanAddress: candidates.find(candidate => !candidate.tunnel)?.address,
   };
+}
+
+export function receiverHosts(addresses, state) {
+  return state === 'ready' ? [...addresses.slice(0, 1), localHostname, ...addresses.slice(1)] : addresses;
 }
 
 export async function startReceiver({
@@ -118,7 +126,7 @@ export async function startReceiver({
   const boundPort = server.address().port;
   const labels = {
     publishing: 'Publishing webchordus.local…',
-    ready: 'webchordus.local is ready. IP addresses are fallbacks.',
+    ready: 'Wi-Fi / Ethernet IP first. webchordus.local is also advertised.',
     conflict: 'webchordus.local is already in use. Open an IP address below.',
     unavailable: 'Could not publish webchordus.local. Open an IP address below.',
     virtualOnly: 'No Wi-Fi or Ethernet for webchordus.local. Use an IP below.',
@@ -127,7 +135,7 @@ export async function startReceiver({
   let urls;
 
   function updateAddresses(current, state) {
-    const hosts = state === 'ready' ? [localHostname, ...current] : current;
+    const hosts = receiverHosts(current, state);
     urls = hosts.map(address => 'http://' + address + ':' + boundPort + '/');
     allowedHosts = new Set([...hosts, '127.0.0.1', 'localhost'].map(address => address + ':' + boundPort));
     if (state) {
