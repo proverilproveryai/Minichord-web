@@ -31,6 +31,13 @@ async function noOverflow(page: Page) {
   expect(size[0]).toBeLessThanOrEqual(size[1] + 1);
 }
 
+async function zoneSizes(page: Page) {
+  return page.evaluate(() => ['#lower-window', '#panel-chords'].flatMap(selector => {
+    const element = document.querySelector<HTMLElement>(selector)!;
+    return [element.offsetLeft, element.offsetTop, element.offsetWidth, element.offsetHeight];
+  }));
+}
+
 test('photographs and plays the four main surfaces', async ({ page, browserName }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -61,17 +68,33 @@ test('photographs and plays the four main surfaces', async ({ page, browserName 
   await expect(page.locator('.signal-route')).toHaveCount(2);
   await screenshot(page, browserName + '-routing');
   await page.locator('#tab-effects').click();
-  await page.getByLabel('Тип фильтра', { exact: true }).selectOption('lowpass');
+  const type = page.getByRole('slider', { name: 'Тип фильтра' });
+  await type.press('Home');
+  await type.press('ArrowRight');
+  await expect(type).toHaveAttribute('aria-valuetext', 'LP');
+  await type.press('ArrowRight');
+  await expect(type).toHaveAttribute('aria-valuetext', 'LP4');
   await page.getByRole('slider', { name: 'Резонанс' }).fill('11');
   await page.locator('.filter-lfo summary').click();
-  await page.getByLabel('Форма волны LFO').selectOption('triangle');
-  await page.getByRole('slider', { name: 'Глубина' }).fill('900');
+  await page.getByRole('slider', { name: 'Форма волны LFO' }).press('ArrowRight');
+  const depth = page.getByRole('slider', { name: 'Глубина' });
+  await depth.fill('5');
+  await expect(depth).toHaveAttribute('aria-valuetext', '±12 пт');
+  const division = page.getByRole('slider', { name: 'Деление LFO' });
+  await expect(division).toHaveAttribute('aria-valuetext', '1/2');
+  await division.press('ArrowLeft');
+  await expect(division).toHaveAttribute('aria-valuetext', '1/4');
   await screenshot(page, browserName + '-filter');
   await page.locator('#fx-channel').selectOption('B');
-  await expect(page.getByLabel('Тип фильтра', { exact: true })).toHaveValue('bypass');
-  await page.getByLabel('Тип фильтра', { exact: true }).selectOption('highpass');
+  await expect(type).toHaveAttribute('aria-valuetext', 'Bypass');
+  await type.fill('3');
+  await expect(type).toHaveAttribute('aria-valuetext', 'BP');
+  await expect(depth).toHaveAttribute('aria-valuetext', '0');
+  await expect(division).toHaveAttribute('aria-valuetext', '1/2');
   await page.locator('#fx-channel').selectOption('A');
-  await expect(page.getByLabel('Тип фильтра', { exact: true })).toHaveValue('lowpass');
+  await expect(type).toHaveAttribute('aria-valuetext', 'LP4');
+  await expect(depth).toHaveAttribute('aria-valuetext', '±12 пт');
+  await expect(division).toHaveAttribute('aria-valuetext', '1/4');
   await expect(page.getByRole('slider', { name: 'Резонанс' })).toHaveValue('11');
   expect(errors).toEqual([]);
   await noOverflow(page);
@@ -115,12 +138,14 @@ test('320px instrument switches modules without scrolling the page or releasing 
   await page.mouse.down();
   await expect(visual(page)).toHaveAttribute('data-voices', '5');
   const picker = page.locator('.module-choice');
+  const sizes = await zoneSizes(page);
   await picker.press('Enter');
   const menu = page.locator('#lower-module-options');
   await expect(menu.locator('[aria-pressed="true"]')).toHaveText('Арфа');
   await menu.getByRole('button', { name: 'Арфа' }).press('ArrowDown');
   await menu.getByRole('button', { name: 'Арпеджиатор' }).press('Enter');
   await expect(picker).toHaveText('Арпеджиатор');
+  expect(await zoneSizes(page)).toEqual(sizes);
   await expect(picker).toBeFocused();
   await expect(menu).toBeHidden();
   await expect(visual(page)).toHaveAttribute('data-voices', '4');
@@ -161,15 +186,40 @@ test('responsive iPhone and iPad surfaces retain touch controls', async ({ brows
         await expect(page.locator('.graphic-chord')).toHaveText('Dm');
         await page.locator('.string').nth(3).tap();
         await noOverflow(page);
+        const sizes = await zoneSizes(page);
+        const atlas = (await visual(page).boundingBox())!;
+        if (width >= 700 && height > 640) {
+          expect(atlas.x + atlas.width).toBeLessThanOrEqual(sizes[4] + 1);
+          expect(atlas.width / width).toBeCloseTo(0.28, 2);
+        }
+        if (height > 640) expect(sizes[3] / height).toBeCloseTo(0.28, 2);
+        else expect(sizes[2] / width).toBeCloseTo(0.48, 2);
         await page.locator('#back-to-launcher').click({ trial: true });
         await screenshot(page, 'mobile-atlas-' + width);
         await euclidean(page);
+        expect(await zoneSizes(page)).toEqual(sizes);
+        await expect(page.locator('.pulse-rings')).toBeInViewport();
         await noOverflow(page);
         await screenshot(page, 'mobile-euclidean-' + width);
         await page.locator('#tab-routing').tap();
         await noOverflow(page);
+        await page.locator('#tab-synths').tap();
+        const synth = page.locator('#panel-synths');
+        expect(await synth.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+        const scrollRange = await synth.evaluate(element => element.scrollHeight - element.clientHeight);
+        await page.locator('#lower-window .module-choice').tap();
+        await page.locator('#lower-module-options [data-kind="harp"]').tap();
+        expect(await synth.evaluate(element => element.scrollHeight - element.clientHeight)).toBe(scrollRange);
+        await euclidean(page);
+        await noOverflow(page);
+        await screenshot(page, 'mobile-synths-' + width);
         await page.locator('#tab-effects').tap();
-        await page.getByLabel('Тип фильтра', { exact: true }).selectOption('lowpass');
+        await page.getByRole('slider', { name: 'Тип фильтра' }).fill('1');
+        await page.locator('.filter-lfo summary').tap();
+        await page.locator('.lfo-controls').scrollIntoViewIfNeeded();
+        const graph = (await page.locator('.lfo-controls canvas').boundingBox())!;
+        const controls = (await page.locator('.lfo-knobs').boundingBox())!;
+        expect(graph.x + graph.width).toBeLessThan(controls.x);
         await noOverflow(page);
         await screenshot(page, 'mobile-filter-' + width);
       }
@@ -177,7 +227,7 @@ test('responsive iPhone and iPad surfaces retain touch controls', async ({ brows
   }
 });
 
-test('multitouch holds Atlas chords and harp voices independently', async ({ page, context, browserName }) => {
+test('multitouch keeps chord and harp voices independent and a touch drag sets the filter type', async ({ page, context, browserName }) => {
   test.skip(browserName !== 'chromium');
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page);
@@ -196,6 +246,12 @@ test('multitouch holds Atlas chords and harp voices independently', async ({ pag
   await expect(page.locator('.string:nth-child(5)')).toHaveClass(/active/);
   await client.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
   await expect(visual(page)).toHaveAttribute('data-voices', '0');
+  await page.locator('#tab-effects').click();
+  const knob = await point('.filter-knobs .knob-control', 3);
+  await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [knob] });
+  await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...knob, y: knob.y - 32 }] });
+  await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(page.getByRole('slider', { name: 'Тип фильтра' })).toHaveAttribute('aria-valuetext', 'LP4');
 });
 
 test('Web MIDI routes change from shared to independent', async ({ page, browserName }) => {
@@ -267,15 +323,15 @@ test('audio graph filters the intended bands and modulates only the configured c
   });
   await page.addScriptTag({ content: script.code });
   const result = await page.evaluate(async () => {
-    const { createFilter, FILTER_DEFAULTS } = (window as any).FilterModule;
+    const { createFilter, filterResponse, FILTER_DEFAULTS } = (window as any).FilterModule;
     const context = new OfflineAudioContext(2, 48_000 * 2, 48_000);
     const stereo = context.createChannelMerger(2);
     stereo.connect(context.destination);
     for (let channel = 0; channel < 2; channel++) {
       const mix = context.createGain();
       const stage = createFilter(context, mix);
-      stage.update({ ...FILTER_DEFAULTS, type: channel ? 'highpass' : 'lowpass', frequency: 800, rate: 1,
-        depth: channel ? 0 : 1600 }, 120);
+      stage.update({ ...FILTER_DEFAULTS, type: channel ? 'highpass' : 'lowpass', frequency: 800,
+        depth: channel ? 0 : 1200 }, 120);
       stage.output.connect(stereo, 0, channel);
       for (const frequency of [120, 1700]) {
         const input = context.createOscillator();
@@ -285,8 +341,8 @@ test('audio graph filters the intended bands and modulates only the configured c
       }
     }
     const audio = await context.startRendering();
-    function magnitude(channel: number, hz: number, at: number) {
-      const data = audio.getChannelData(channel);
+    function magnitude(buffer: AudioBuffer, channel: number, hz: number, at: number) {
+      const data = buffer.getChannelData(channel);
       let cos = 0;
       let sin = 0;
       for (let i = 0; i < 2400; i++) {
@@ -296,10 +352,51 @@ test('audio graph filters the intended bands and modulates only the configured c
       }
       return Math.hypot(cos, sin) / 1200;
     }
+    const spectrum = new OfflineAudioContext(2, 48_000 / 2, 48_000);
+    const output = spectrum.createChannelMerger(2);
+    output.connect(spectrum.destination);
+    const probes = [100, 1000, 4000];
+    const modes = ['bandpass', 'lowpass4'];
+    const curves = modes.map((type, channel) => {
+      const source = spectrum.createGain();
+      const stage = createFilter(spectrum, source);
+      const settings = { ...FILTER_DEFAULTS, type };
+      stage.update(settings, 120);
+      stage.output.connect(output, 0, channel);
+      for (const frequency of probes) {
+        const tone = spectrum.createOscillator();
+        tone.frequency.value = frequency;
+        tone.connect(source);
+        tone.start();
+      }
+      return filterResponse(settings, probes, 48_000);
+    });
+    const measured = await spectrum.startRendering();
+    const errors = curves.flatMap((curve, channel) => probes.map((hz, index) =>
+      Math.abs(20 * Math.log10(magnitude(measured, channel, hz, 0.4)) - curve[index])));
+
+    const clock = new OfflineAudioContext(2, 48_000 * 2, 48_000);
+    const clockOut = clock.createChannelMerger(2);
+    clockOut.connect(clock.destination);
+    for (let channel = 0; channel < 2; channel++) {
+      const tone = clock.createOscillator();
+      tone.frequency.value = 1000;
+      const stage = createFilter(clock, tone);
+      const settings = { ...FILTER_DEFAULTS, type: 'lowpass4', wave: 'square', depth: 1200 };
+      stage.update(settings, 120);
+      if (channel === 1) stage.setRate(settings, 60);
+      stage.output.connect(clockOut, 0, channel);
+      tone.start();
+    }
+    const tempo = await clock.startRendering();
     return {
-      dryLow: magnitude(1, 120, 0.2), dryHigh: magnitude(1, 1700, 0.2),
-      dryLater: magnitude(1, 1700, 0.7),
-      modLow: magnitude(0, 120, 0.2), modHigh: magnitude(0, 1700, 0.2), modLater: magnitude(0, 1700, 0.7),
+      dryLow: magnitude(audio, 1, 120, 0.2), dryHigh: magnitude(audio, 1, 1700, 0.2),
+      dryLater: magnitude(audio, 1, 1700, 0.7),
+      modLow: magnitude(audio, 0, 120, 0.2), modHigh: magnitude(audio, 0, 1700, 0.2),
+      modLater: magnitude(audio, 0, 1700, 0.7),
+      maxCurveError: Math.max(...errors),
+      fast: [0.2, 0.7, 1.2].map(at => magnitude(tempo, 0, 1000, at)),
+      slow: [0.2, 0.7, 1.2].map(at => magnitude(tempo, 1, 1000, at)),
     };
   });
   expect(result.dryLow).toBeLessThan(0.05);
@@ -308,4 +405,9 @@ test('audio graph filters the intended bands and modulates only the configured c
   expect(Math.min(result.modHigh, result.modLater)).toBeLessThan(0.2);
   expect(Math.abs(result.dryHigh - result.dryLater)).toBeLessThan(0.01);
   expect(Math.abs(result.modHigh - result.modLater)).toBeGreaterThan(0.15);
+  expect(result.maxCurveError).toBeLessThan(0.15);
+  expect(result.fast[0] - result.fast[1]).toBeGreaterThan(0.8);
+  expect(result.fast[0]).toBeCloseTo(result.fast[2], 2);
+  expect(result.slow[0]).toBeCloseTo(result.slow[1], 2);
+  expect(result.slow[0] - result.slow[2]).toBeGreaterThan(0.8);
 });

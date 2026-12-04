@@ -1,5 +1,6 @@
 import {
-  FILTER_DEFAULTS, FILTER_MAX, FILTER_MIN, LFO_BEATS, LFO_WAVES, filterResponse, filterSweep, lfoSample,
+  FILTER_DEFAULTS, FILTER_MAX, FILTER_MIN, FILTER_TYPES, LFO_BEATS, LFO_DEPTHS, LFO_WAVES,
+  filterResponse, filterSweep, lfoSample,
   type FilterSettings,
 } from './filter.ts';
 import { createKnob } from './module-knobs.ts';
@@ -7,6 +8,10 @@ import { createKnob } from './module-knobs.ts';
 const floor = -42;
 const ceiling = 21;
 const frequencies = Array.from({ length: 193 }, (_, i) => FILTER_MIN * (FILTER_MAX / FILTER_MIN) ** (i / 192));
+const filterLabels = ['Bypass', 'LP', 'LP4', 'BP', 'HP'];
+const waveLabels = ['Синус', 'Треугольник', 'Пила', 'Прямоугольник'];
+const divisionLabels = ['1/16', '1/8', '1/4', '1/2', '1 такт', '2 такта'];
+const depthLabels = LFO_DEPTHS.map(cents => cents ? `±${cents / 100} пт` : '0');
 
 export function mountFilterEditor(
   host: HTMLElement, read: () => FilterSettings, update: () => void, sampleRate: () => number,
@@ -17,25 +22,15 @@ export function mountFilterEditor(
       <canvas width="640" height="196" role="img" aria-label="Амплитудно-частотная характеристика"></canvas>
       <div class="filter-scale" aria-hidden="true"><span>20 Гц</span><span>200</span><span>2 кГц</span><span>18 кГц</span></div>
     </div>
-    <div class="filter-controls">
-      <label>Тип <select aria-label="Тип фильтра">
-        <option value="bypass">Bypass</option><option value="lowpass">LP</option><option value="highpass">HP</option>
-      </select></label>
-      <div class="filter-knobs"></div>
-    </div>
+    <div class="filter-knobs"></div>
     <details class="filter-lfo">
       <summary>LFO среза</summary>
-      <canvas width="240" height="60" role="img" aria-label="Форма LFO"></canvas>
-      <label>Волна <select aria-label="Форма волны LFO"></select></label>
-      <label>Скорость <select aria-label="Синхронизация LFO"></select></label>
-      <div class="lfo-knobs"></div>
+      <div class="lfo-controls">
+        <canvas width="128" height="48" role="img" aria-label="Форма LFO"></canvas>
+        <div class="lfo-knobs"></div>
+      </div>
     </details>`;
   const [response, wave] = host.querySelectorAll('canvas');
-  const [type, shape, clock] = host.querySelectorAll('select');
-  const waveLabels = ['Синус', 'Треугольник', 'Пила', 'Прямоугольник'];
-  LFO_WAVES.forEach((value, i) => shape.add(new Option(waveLabels[i], value)));
-  clock.add(new Option('Гц', '0'));
-  for (const beats of LFO_BEATS) clock.add(new Option(beats < 1 ? '1/' + (1 / beats) + ' доли' : beats + ' дол.', String(beats)));
   const handle = (change: (settings: FilterSettings) => void) => {
     change(read());
     update();
@@ -43,6 +38,9 @@ export function mountFilterEditor(
   };
   const displayFrequency = (value: number) => Math.round(FILTER_MIN * (FILTER_MAX / FILTER_MIN) ** (value / 100));
   const knobPosition = (frequency: number) => Math.log(frequency / FILTER_MIN) / Math.log(FILTER_MAX / FILTER_MIN) * 100;
+  const type = createKnob({
+    label: 'Тип фильтра', compactLabel: 'Тип', min: 0, max: FILTER_TYPES.length - 1, reset: 0, labels: filterLabels,
+  }, 0, value => handle(settings => { settings.type = FILTER_TYPES[value]; }));
   const cutoff = createKnob({
     label: 'Срез', min: 0, max: 100, step: 0.01, reset: knobPosition(FILTER_DEFAULTS.frequency),
     format: value => displayFrequency(value) + ' Гц',
@@ -51,20 +49,19 @@ export function mountFilterEditor(
     label: 'Резонанс', min: -3, max: 18, step: 0.5, reset: FILTER_DEFAULTS.resonance,
     format: value => value + ' дБ',
   }, 0, value => handle(settings => { settings.resonance = value; }));
+  const shape = createKnob({
+    label: 'Форма волны LFO', compactLabel: 'Волна', min: 0, max: LFO_WAVES.length - 1, reset: 0, labels: waveLabels,
+  }, 0, value => handle(settings => { settings.wave = LFO_WAVES[value]; }));
+  const defaultDivision = LFO_BEATS.indexOf(FILTER_DEFAULTS.beats);
+  const division = createKnob({
+    label: 'Деление LFO', compactLabel: 'Деление', min: 0, max: LFO_BEATS.length - 1,
+    reset: defaultDivision, labels: divisionLabels,
+  }, defaultDivision, value => handle(settings => { settings.beats = LFO_BEATS[value]; }));
   const depth = createKnob({
-    label: 'Глубина', min: 0, max: 2400, step: 25, reset: 0, format: value => value + ' ¢',
-  }, 0, value => handle(settings => { settings.depth = value; }));
-  const rate = createKnob({
-    label: 'Скорость LFO', min: 0.05, max: 15, step: 0.05, reset: 1, format: value => value.toFixed(2) + ' Гц',
-  }, 1, value => handle(settings => { settings.rate = value; }));
-  host.querySelector('.filter-knobs')!.append(cutoff.element, resonance.element);
-  host.querySelector('.lfo-knobs')!.append(depth.element, rate.element);
-  type.addEventListener('change', () => handle(settings => { settings.type = type.value as FilterSettings['type']; }));
-  shape.addEventListener('change', () => handle(settings => { settings.wave = shape.value as FilterSettings['wave']; }));
-  clock.addEventListener('change', () => {
-    handle(settings => { settings.beats = Number(clock.value); });
-    rate.setValue(read().rate, Boolean(read().beats));
-  });
+    label: 'Глубина', min: 0, max: LFO_DEPTHS.length - 1, reset: 0, labels: depthLabels,
+  }, 0, value => handle(settings => { settings.depth = LFO_DEPTHS[value]; }));
+  host.querySelector('.filter-knobs')!.append(type.element, cutoff.element, resonance.element);
+  host.querySelector('.lfo-knobs')!.append(shape.element, division.element, depth.element);
 
   function draw(): void {
     const settings = read();
@@ -121,14 +118,13 @@ export function mountFilterEditor(
 
   return () => {
     const settings = read();
-    for (const knob of [cutoff, resonance, depth, rate]) knob.cancelDrag();
-    type.value = settings.type;
-    shape.value = settings.wave;
-    clock.value = String(settings.beats);
+    for (const knob of [type, cutoff, resonance, shape, division, depth]) knob.cancelDrag();
+    type.setValue(FILTER_TYPES.indexOf(settings.type));
     cutoff.setValue(knobPosition(settings.frequency));
     resonance.setValue(settings.resonance);
-    depth.setValue(settings.depth);
-    rate.setValue(settings.rate, Boolean(settings.beats));
+    shape.setValue(LFO_WAVES.indexOf(settings.wave));
+    division.setValue(LFO_BEATS.indexOf(settings.beats));
+    depth.setValue(LFO_DEPTHS.indexOf(settings.depth));
     draw();
   };
 }

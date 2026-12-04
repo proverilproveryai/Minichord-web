@@ -1,6 +1,7 @@
-export const FILTER_TYPES = ['bypass', 'lowpass', 'highpass'] as const;
+export const FILTER_TYPES = ['bypass', 'lowpass', 'lowpass4', 'bandpass', 'highpass'] as const;
 export const LFO_WAVES = ['sine', 'triangle', 'sawtooth', 'square'] as const;
 export const LFO_BEATS = [0.25, 0.5, 1, 2, 4, 8] as const;
+export const LFO_DEPTHS = [0, 100, 200, 300, 600, 1200, 2400] as const;
 export const FILTER_MIN = 20;
 export const FILTER_MAX = 18_000;
 
@@ -9,18 +10,16 @@ export type FilterSettings = {
   frequency: number;
   resonance: number;
   wave: typeof LFO_WAVES[number];
-  depth: number;
-  rate: number;
-  beats: number;
+  depth: typeof LFO_DEPTHS[number];
+  beats: typeof LFO_BEATS[number];
 };
 
 export const FILTER_DEFAULTS: Readonly<FilterSettings> = {
-  type: 'bypass', frequency: 1_000, resonance: -3, wave: 'sine', depth: 0, rate: 1, beats: 0,
+  type: 'bypass', frequency: 1_000, resonance: -3, wave: 'sine', depth: 0, beats: 2,
 };
 
 export const cutoffLimit = (sampleRate: number) => Math.min(FILTER_MAX, sampleRate * 0.45);
-export const filterRate = (settings: FilterSettings, bpm: number) =>
-  settings.beats ? bpm / (60 * settings.beats) : settings.rate;
+export const filterRate = (settings: FilterSettings, bpm: number) => bpm / (60 * settings.beats);
 
 export function filterSweep(settings: FilterSettings, sampleRate: number) {
   const max = cutoffLimit(sampleRate);
@@ -29,20 +28,43 @@ export function filterSweep(settings: FilterSettings, sampleRate: number) {
   return { center, depth, min: center * 2 ** (-depth / 1200), max: center * 2 ** (depth / 1200) };
 }
 
+const filterStages = {
+  lowpass: ['lowpass'],
+  lowpass4: ['lowpass', 'lowpass'],
+  bandpass: ['bandpass'],
+  highpass: ['highpass'],
+} as const;
+type WetFilter = keyof typeof filterStages;
+
+function linearQ(type: WetFilter, resonance: number, stage: number): number {
+  if (type !== 'lowpass4') return 10 ** (resonance / 20);
+  // The two Q values form a fourth-order Butterworth lowpass at the default resonance.
+  const butterworthQ = [0.5411961, 1.306563];
+  return butterworthQ[stage] * 10 ** ((resonance - FILTER_DEFAULTS.resonance) / 40);
+}
+
 export function createFilter(context: BaseAudioContext, input: AudioNode) {
   const output = context.createGain();
   const dry = context.createGain();
   input.connect(dry).connect(output);
-  function branch(type: BiquadFilterType) {
-    const node = context.createBiquadFilter();
+  function branch(type: WetFilter) {
     const mix = context.createGain();
-    node.type = type;
-    node.Q.value = FILTER_DEFAULTS.resonance;
     mix.gain.value = 0;
-    input.connect(node).connect(mix).connect(output);
-    return { node, mix };
+    let tail = input;
+    const nodes = filterStages[type].map(stage => {
+      const node = context.createBiquadFilter();
+      node.type = stage;
+      tail = tail.connect(node);
+      return node;
+    });
+    tail.connect(mix).connect(output);
+    return { nodes, mix };
   }
-  const filters = { lowpass: branch('lowpass'), highpass: branch('highpass') };
+  const filters = {
+    lowpass: branch('lowpass'), lowpass4: branch('lowpass4'),
+    bandpass: branch('bandpass'), highpass: branch('highpass'),
+  };
+  const branches = Object.entries(filters);
   let previous: FilterSettings['type'] = 'bypass';
   let oscillator: OscillatorNode | undefined;
   let amount: GainNode | undefined;
@@ -58,19 +80,23 @@ export function createFilter(context: BaseAudioContext, input: AudioNode) {
       const { type } = settings;
       const { center, depth } = filterSweep(settings, context.sampleRate);
       if (type !== 'bypass') {
-        const { node } = filters[type];
-        if (previous !== type) {
-          node.frequency.setValueAtTime(center, now);
-          node.Q.setValueAtTime(settings.resonance, now);
-        } else {
-          node.frequency.setTargetAtTime(center, now, 0.015);
-          node.Q.setTargetAtTime(settings.resonance, now, 0.015);
-        }
+        filters[type].nodes.forEach((node, stage) => {
+          const q = linearQ(type, settings.resonance, stage);
+          const value = node.type === 'bandpass' ? q : 20 * Math.log10(q);
+          if (previous !== type) {
+            node.frequency.setValueAtTime(center, now);
+            node.Q.setValueAtTime(value, now);
+          } else {
+            node.frequency.setTargetAtTime(center, now, 0.015);
+            node.Q.setTargetAtTime(value, now, 0.015);
+          }
+        });
       }
       if (type !== previous) {
         dry.gain.setTargetAtTime(Number(type === 'bypass'), now, 0.015);
-        filters.lowpass.mix.gain.setTargetAtTime(Number(type === 'lowpass'), now, 0.015);
-        filters.highpass.mix.gain.setTargetAtTime(Number(type === 'highpass'), now, 0.015);
+        for (const [mode, { mix }] of branches) {
+          mix.gain.setTargetAtTime(Number(type === mode), now, 0.015);
+        }
         previous = type;
       }
 
@@ -79,8 +105,9 @@ export function createFilter(context: BaseAudioContext, input: AudioNode) {
         amount = context.createGain();
         amount.gain.value = 0;
         oscillator.connect(amount);
-        amount.connect(filters.lowpass.node.detune);
-        amount.connect(filters.highpass.node.detune);
+        for (const [, { nodes }] of branches) {
+          for (const node of nodes) amount.connect(node.detune);
+        }
         oscillator.start(now);
       }
       if (oscillator && amount) {
@@ -93,20 +120,25 @@ export function createFilter(context: BaseAudioContext, input: AudioNode) {
 }
 
 export function filterResponse(settings: FilterSettings, frequencies: readonly number[], sampleRate = 48_000): number[] {
-  if (settings.type === 'bypass') return frequencies.map(() => 0);
+  const { type, resonance } = settings;
+  if (type === 'bypass') return frequencies.map(() => 0);
   const { center } = filterSweep(settings, sampleRate);
   const angle = 2 * Math.PI * center / sampleRate;
   const cos = Math.cos(angle);
-  const alpha = Math.sin(angle) / (2 * 10 ** (settings.resonance / 20));
-  const low = settings.type === 'lowpass';
-  const b0 = (1 + (low ? -cos : cos)) / 2;
-  const b1 = (low ? 2 : -2) * b0;
+  const stages = filterStages[type].map((stage, index) => ({
+    stage, alpha: Math.sin(angle) / (2 * linearQ(type, resonance, index)),
+  }));
   return frequencies.map(hz => {
-    const w = 2 * Math.PI * hz / sampleRate;
+    const w = Math.PI * Math.min(1, hz * 2 / sampleRate);
     const c = Math.cos(w);
-    const numerator = Math.abs(2 * b0 * c + b1);
-    const denominator = Math.hypot(2 * c - 2 * cos, 2 * alpha * Math.sin(w));
-    return 20 * Math.log10(Math.max(1e-6, numerator / denominator));
+    const s = Math.sin(w);
+    let magnitude = 1;
+    for (const { stage, alpha } of stages) {
+      const numerator = stage === 'bandpass' ? 2 * alpha * s
+        : stage === 'lowpass' ? (1 - cos) * (1 + c) : (1 + cos) * (1 - c);
+      magnitude *= numerator / Math.hypot(2 * (c - cos), 2 * alpha * s);
+    }
+    return 20 * Math.log10(Math.max(1e-6, magnitude));
   });
 }
 
