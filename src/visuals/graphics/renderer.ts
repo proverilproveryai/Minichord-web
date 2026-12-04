@@ -143,7 +143,6 @@ export function mountRenderer(host: HTMLElement, scene: Scene, read: () => Graph
   let dirty = true;
   let paused = false;
   let restBeat = 0;
-  let attackAt: number | undefined;
   let previousState: GraphicsState['clock']['snapshot']['state'];
 
   function selectSurface(): void {
@@ -181,10 +180,9 @@ export function mountRenderer(host: HTMLElement, scene: Scene, read: () => Graph
       if (canvas.height !== height) canvas.height = height;
       primitives.length = 0;
       const clockState = state.clock.snapshot.state;
-      if (motion || clockState !== previousState || state.attack?.at !== attackAt) {
+      if (motion || clockState !== previousState) {
         restBeat = positionAt(state.clock, now);
       }
-      attackAt = state.attack?.at;
       previousState = clockState;
       scene.draw(drawing, { width, height, beat: restBeat, motion, now, state });
       (paintGl ?? fallback)?.(width, height, scene, primitives);

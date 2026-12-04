@@ -4,12 +4,13 @@ import { connectFaust, loadVoiceFactory, type FaustVoiceControls, type Performan
 import { FaustVoiceBank, type VoiceEnvelope } from './faust-voices.ts';
 import { EffectsBus } from './effects.ts';
 import { createGuitarAmp, SynthTone } from './synth-tone.ts';
-import { SYNTH_SLOTS, createPatch, voiceShape, type SynthModel, type SynthSlot } from './synth-patch.ts';
+import {
+  ADDITIONAL_MODELS, SYNTH_SLOTS, createPatch, isAdditionalModel, voiceShape,
+  type AdditionalModel, type SynthModel, type SynthSlot,
+} from './synth-patch.ts';
 
 type Banks = Record<PlayingWindow, FaustVoiceBank>;
 type WindowRoutes = Record<PlayingWindow, Record<SynthSlot, GainNode>>;
-const ADDITIONAL_MODELS = ['guitar', 'harpsichord'] as const;
-type AdditionalModel = (typeof ADDITIONAL_MODELS)[number];
 type VoiceGraph = { context: AudioContext; ready: Promise<Banks>; banks?: Banks };
 const voiceBanks = ([upper, lower]: FaustVoiceControls[]): Banks =>
   ({ upper: new FaustVoiceBank(upper), lower: new FaustVoiceBank(lower) });
@@ -110,7 +111,7 @@ export class Synth {
   }
 
   async selectModel(slot: SynthSlot, model: SynthModel): Promise<void> {
-    if (model === 'guitar' || model === 'harpsichord') {
+    if (isAdditionalModel(model)) {
       await this.prepareModel(model);
       if (this.context) await this.connectModel(model, this.context);
     }
@@ -227,7 +228,7 @@ export class Synth {
   }
 
   private bankFor(window: PlayingWindow, model: SynthModel): FaustVoiceBank | undefined {
-    return model === 'guitar' || model === 'harpsichord' ? this.graphs[model]?.banks?.[window] : this.voices?.[window];
+    return isAdditionalModel(model) ? this.graphs[model]?.banks?.[window] : this.voices?.[window];
   }
 
   private windowBanks(window: PlayingWindow): FaustVoiceBank[] {

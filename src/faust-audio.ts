@@ -6,7 +6,8 @@ export const FAUST_BLOCK_SIZE = 512;
 const shared = ['frequency', 'level', 'stamp', 'gate', 'cut', 'attack', 'decay', 'sustain', 'release', 'vibrato'] as const;
 const classic = [...shared, 'harp', 'waveform'] as const;
 const harpsichord = [...shared.filter(parameter => parameter !== 'vibrato'), 'octaveRegister', 'pluck'] as const;
-type Parameter = (typeof classic)[number] | (typeof harpsichord)[number];
+const vintagePoly = [...shared.filter(parameter => parameter !== 'vibrato'), 'pwm', 'sub'] as const;
+type Parameter = (typeof classic)[number] | (typeof harpsichord)[number] | (typeof vintagePoly)[number];
 export type VoiceParameters = Partial<Record<Parameter, number>>;
 type VoiceFactory = (context: AudioContext, outputs: readonly GainNode[]) => Promise<FaustVoiceControls[]>;
 const path = (name: string, parameter: Parameter, voice: number) => '/' + name + '/' + parameter + voice;
@@ -94,7 +95,7 @@ function workletControls(
   };
 }
 
-type VoiceModel = 'dsp' | 'guitar' | 'harpsichord';
+type VoiceModel = 'dsp' | 'guitar' | 'harpsichord' | 'vintage-poly';
 type EffectName = 'delay' | 'reverb' | 'shimmer';
 
 async function loadFaust(prefix: VoiceModel | EffectName) {
@@ -126,7 +127,7 @@ export async function connectFaust(
 export async function loadVoiceFactory(model: VoiceModel): Promise<VoiceFactory> {
   const { generator, factory } = await loadFaust(model);
   const name = model === 'dsp' ? 'minichord' : 'webchordus-' + model;
-  const parameters = { dsp: classic, guitar: shared, harpsichord }[model];
+  const parameters = { dsp: classic, guitar: shared, harpsichord, 'vintage-poly': vintagePoly }[model];
   return async (context, outputs) => {
     const nodes: (FaustMonoAudioWorkletNode | FaustMonoScriptProcessorNode)[] = [];
     try {

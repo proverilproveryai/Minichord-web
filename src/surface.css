@@ -635,6 +635,18 @@ button.primary:enabled, #live-pair:enabled {
   letter-spacing: -.09em;
   color: var(--blue);
 }
+[data-live-iphone] #entry {
+  padding-inline: max(var(--gutter), env(safe-area-inset-left)) max(var(--gutter), env(safe-area-inset-right));
+}
+.live-iphone-gate {
+  max-inline-size: 34rem;
+  padding-block-start: 12px;
+  border-block-start: var(--line);
+}
+.live-iphone-gate h2 { margin: 0 0 8px; font-size: clamp(1.05rem, 5vw, 1.65rem); }
+.live-iphone-gate ol { display: grid; gap: .55rem; margin-block: 0; padding-inline-start: 1.4rem; }
+.live-iphone-gate p { margin: 0; }
+.live-iphone-gate code { overflow-wrap: anywhere; color: var(--blue); }
 [data-production] #entry p { max-inline-size: 55ch; }
 [data-production] #entry :is(button, summary, a) { min-height: 44px; padding-block: 9px; }
 [data-production] #entry a { display: inline-flex; align-items: center; }
@@ -1001,4 +1013,22 @@ button.primary:enabled, #live-pair:enabled {
   [data-production] .masthead .performance-controls { grid-row: 1; grid-column: 3; }
   [data-production] #lower-window { grid-template-columns: 27px minmax(0, 1fr); border-inline-start: var(--line); }
   [data-production] .visual { border-inline-end: 0; }
+}
+@media (max-width: 700px) and (orientation: landscape) {
+  [data-live-iphone] .masthead { grid-template-columns: minmax(0, 1fr) auto; }
+  [data-live-iphone] .masthead .scale-controls { grid-row: 2; grid-column: 1; }
+  [data-live-iphone] .masthead .performance-controls { grid-row: 2; grid-column: 2; }
+  [data-live-iphone] .masthead h1 { font-size: 1.2rem; }
+}
+@media (max-height: 410px) and (orientation: landscape) {
+  [data-live-iphone] :is(.masthead button, .masthead select, .sections button) { min-height: 36px; }
+  [data-live-iphone] #upper-window :is(.module-parameters, .display button) { min-height: 36px; }
+  [data-live-iphone] #upper-window .matrix { grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 3px; }
+  [data-live-iphone] #upper-window .key { min-height: 0; }
+  [data-live-iphone] .key[data-row-label]::before { content: none; }
+  [data-live-iphone] .visual:not([data-collapsed]) { height: 66px; }
+  [data-live-iphone] .visual:not([data-collapsed]) .view-button { min-height: 34px; }
+  [data-live-iphone] .visual .metric { gap: 2px; }
+  [data-live-iphone] .visual:not([data-collapsed]) .visual-readout { padding-block: 0; }
+  [data-live-iphone] .visual:not([data-collapsed]) .metric:last-child { display: none; }
 }

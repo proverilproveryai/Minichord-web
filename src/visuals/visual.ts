@@ -1,6 +1,5 @@
 import { mountRenderer } from './graphics/renderer.ts';
-import { scenes } from './graphics/scenes/index.ts';
-import type { SceneId } from './graphics/scenes/types.ts';
+import type { Scene } from './graphics/scenes/types.ts';
 import type { GraphicsState } from './graphics/state.ts';
 import { glyphs } from './graphics/glyphs.ts';
 
@@ -23,7 +22,7 @@ function updateDigits(host: HTMLElement, value: string): void {
 
 const transportLabels = { stopped: 'Стоп', playing: 'Ход', waiting: 'Ожидание', lost: 'Связь потеряна' };
 
-export function mountVisual(id: SceneId, read: () => GraphicsState) {
+export function mountVisual(scene: Scene, read: () => GraphicsState) {
   const target = document.createElement('section');
   target.className = 'visual';
   target.dataset.visual = '';
@@ -50,7 +49,6 @@ export function mountVisual(id: SceneId, read: () => GraphicsState) {
         </div>
       </div>
     </div>`;
-  const scene = scenes[id];
   const element = <T extends HTMLElement>(name: string) => target.querySelector<T>('.' + name)!;
   element('visual-legend').textContent = scene.legend;
   const graphic = element('graphic');
@@ -80,13 +78,15 @@ export function mountVisual(id: SceneId, read: () => GraphicsState) {
     render.invalidate();
   }
 
-  const pause = viewButton('Приостановить движение');
+  const pause = viewButton('Пауза');
   pause.classList.add('pause-visual');
+  pause.setAttribute('aria-label', 'Приостановить движение');
   pause.setAttribute('aria-pressed', 'false');
   pause.addEventListener('click', () => {
     const paused = pause.getAttribute('aria-pressed') !== 'true';
     pause.setAttribute('aria-pressed', String(paused));
-    pause.textContent = paused ? 'Возобновить движение' : 'Приостановить движение';
+    pause.textContent = paused ? 'Продолжить' : 'Пауза';
+    pause.setAttribute('aria-label', paused ? 'Возобновить движение' : 'Приостановить движение');
     render.pause(paused);
   });
   tools.append(pause);

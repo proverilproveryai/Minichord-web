@@ -1,10 +1,10 @@
 import { createPerformanceState } from './graphics/state.ts';
-import type { SceneId } from './graphics/scenes/types.ts';
+import type { Scene } from './graphics/scenes/types.ts';
 import { mountVisual, viewButton } from './visual.ts';
 
-export function mountPerformanceVisual(instrument: HTMLElement, id: SceneId, collapsible = false) {
+export function mountPerformanceVisual(instrument: HTMLElement, scene: Scene, collapsible = false) {
   const state = createPerformanceState();
-  const visual = mountVisual(id, state.read);
+  const visual = mountVisual(scene, state.read);
   instrument.append(visual.target);
   state.subscribe(visual.invalidate);
 

@@ -31,7 +31,7 @@ selector.textContent = 'Все версии';
 masthead.append(selector);
 
 document.body.append(shell);
-mountInstrument(false, mountPerformanceVisual(instrument, id));
+mountInstrument(false, mountPerformanceVisual(instrument, scene));
 if (typeof AudioContext !== 'function') {
   const sound = document.querySelector<HTMLButtonElement>('#audio')!;
   sound.disabled = true;

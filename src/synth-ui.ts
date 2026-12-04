@@ -1,8 +1,11 @@
 import type { Synth } from './audio.ts';
 import { createKnob, renderKnobs } from './module-knobs.ts';
-import { MODELS, SYNTH_ENVELOPES, SYNTH_MODULATION, type Envelope, type SynthModel, type SynthSlot } from './synth-patch.ts';
+import { MODELS, SYNTH_ENVELOPES, SYNTH_MODULATION, isAdditionalModel, type Envelope, type SynthModel, type SynthSlot } from './synth-patch.ts';
 
-const names = { classic: 'Классика', sine: 'Синус', triangle: 'Треугольник', guitar: 'Электрогитара', harpsichord: 'Клавесин' };
+const names = {
+  classic: 'Классика', sine: 'Синус', triangle: 'Треугольник', guitar: 'Электрогитара',
+  harpsichord: 'Клавесин', 'vintage-poly': 'Vintage Poly',
+};
 export const percent = (value: number) => value + '%';
 const time = (milliseconds: number) => milliseconds < 1000 ? milliseconds + ' мс' : milliseconds / 1000 + ' с';
 
@@ -136,6 +139,7 @@ export function mountSynthEditor(host: HTMLElement, synth: Synth, slot: SynthSlo
     cancelEnvelopeDrag();
     cancelModulationDrag();
     const current = patch.model;
+    modulation.classList.toggle('vintage-modulation', current === 'vintage-poly');
     cancelEnvelopeDrag = renderKnobs(envelope, patch.envelopes[current],
       envelopeControls.map(spec => ({ ...spec, reset: SYNTH_ENVELOPES[current][spec.key] })), draw);
     const vibrato = { key: 'vibrato', label: 'Vibrato', reset: 0, min: 0, max: 100, format: percent } as const;
@@ -151,6 +155,15 @@ export function mountSynthEditor(host: HTMLElement, synth: Synth, slot: SynthSlo
         cancelModulationDrag = renderKnobs(modulation, patch.modulation.guitar,
           [{ key: 'drive', label: 'Drive', reset: SYNTH_MODULATION.guitar.drive, min: 0, max: 100, format: percent }, vibrato], update);
         break;
+      case 'vintage-poly': {
+        const defaults = SYNTH_MODULATION[current];
+        cancelModulationDrag = renderKnobs(modulation, patch.modulation[current], [
+          { key: 'pwm', label: 'PWM', reset: defaults.pwm, min: 0, max: 100, format: percent },
+          { key: 'sub', label: 'Sub', reset: defaults.sub, min: 0, max: 100, format: percent },
+          { key: 'chorus', label: 'Chorus', reset: defaults.chorus, min: 0, max: 100, format: percent },
+        ], update);
+        break;
+      }
       default:
         cancelModulationDrag = renderKnobs(modulation, patch.modulation[current],
           [vibrato, { key: 'chorus', label: 'Chorus', reset: 0, min: 0, max: 100, format: percent }], update);
@@ -161,7 +174,7 @@ export function mountSynthEditor(host: HTMLElement, synth: Synth, slot: SynthSlo
   model.addEventListener('change', async () => {
     const next = model.value as SynthModel;
     model.disabled = true;
-    message.textContent = next === 'guitar' || next === 'harpsichord' ? names[next] + ' загружается…' : '';
+    message.textContent = isAdditionalModel(next) ? names[next] + ' загружается…' : '';
     try {
       await synth.selectModel(slot, next);
       modelChanged();

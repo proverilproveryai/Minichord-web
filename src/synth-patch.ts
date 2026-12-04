@@ -1,7 +1,12 @@
 import type { VoiceParameters } from './faust-audio.ts';
 
-export const MODELS = ['classic', 'sine', 'triangle', 'guitar', 'harpsichord'] as const;
+export const ADDITIONAL_MODELS = ['guitar', 'harpsichord', 'vintage-poly'] as const;
+export const MODELS = ['classic', 'sine', 'triangle', ...ADDITIONAL_MODELS] as const;
 export type SynthModel = (typeof MODELS)[number];
+export type AdditionalModel = (typeof ADDITIONAL_MODELS)[number];
+export function isAdditionalModel(model: SynthModel): model is AdditionalModel {
+  return ADDITIONAL_MODELS.some(candidate => candidate === model);
+}
 export type SynthSlot = 'A' | 'B';
 export const SYNTH_SLOTS = ['A', 'B'] as const;
 
@@ -13,6 +18,7 @@ export const SYNTH_ENVELOPES = {
   triangle: { attack: 8, decay: 140, sustain: 55, release: 180 },
   guitar: { attack: 7, decay: 220, sustain: 38, release: 500 },
   harpsichord: { attack: 3, decay: 280, sustain: 18, release: 110 },
+  'vintage-poly': { attack: 32, decay: 260, sustain: 70, release: 430 },
 } satisfies Record<SynthModel, Envelope>;
 
 export const SYNTH_MODULATION = {
@@ -21,6 +27,7 @@ export const SYNTH_MODULATION = {
   triangle: { vibrato: 0, chorus: 0 },
   guitar: { vibrato: 0, drive: 60 },
   harpsichord: { octaveRegister: 30, pluck: 45 },
+  'vintage-poly': { pwm: 40, sub: 22, chorus: 45 },
 };
 
 export function createPatch() {
@@ -41,17 +48,27 @@ export function voiceShape(patch: SynthPatch): VoiceShape {
   const attack = envelope.attack / 1000;
   const decay = envelope.decay / 1000;
   const release = envelope.release / 1000;
+  const modulation = patch.modulation;
+  let tone: VoiceParameters;
+  switch (model) {
+    case 'harpsichord':
+      tone = {
+        octaveRegister: modulation.harpsichord.octaveRegister / 100,
+        pluck: modulation.harpsichord.pluck / 100,
+      };
+      break;
+    case 'vintage-poly':
+      tone = { pwm: modulation[model].pwm / 100, sub: modulation[model].sub / 100 };
+      break;
+    default:
+      tone = { vibrato: modulation[model].vibrato / 100 };
+  }
   return {
     parameters: {
       waveform: MODELS.indexOf(model),
       attack, decay, release,
       sustain: envelope.sustain / 100,
-      ...(model === 'harpsichord'
-        ? {
-          octaveRegister: patch.modulation.harpsichord.octaveRegister / 100,
-          pluck: patch.modulation.harpsichord.pluck / 100,
-        }
-        : { vibrato: patch.modulation[model].vibrato / 100 }),
+      ...tone,
     },
     envelope,
     minimum: attack + decay,

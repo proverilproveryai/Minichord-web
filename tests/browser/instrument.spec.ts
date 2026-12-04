@@ -315,6 +315,120 @@ test('Max web assets serve Atlas and reconnect approved phones', async ({ page }
   }
 });
 
+test('Max on iPhone requires its Home Screen app and keeps pairing across rotation', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'webkit');
+  const temp = await mkdtemp(join(tmpdir(), 'iphone-max-'));
+  const receiver = await startReceiver({
+    assets: await collectMaxWeb(resolve('dist')), emit() {}, host: '127.0.0.1', port: 0,
+    pairingFile: join(temp, 'pairing'),
+  });
+  const url = new URL(receiver.urls[0]);
+  const { defaultBrowserType, ...device } = devices['iPhone SE'];
+  const context = await browser.newContext(device);
+  try {
+    const tab = await context.newPage();
+    await tab.goto(url.href);
+    await expect(tab.locator('#live-iphone-install')).toBeVisible();
+    await expect(tab.locator('#live-iphone-address')).toHaveText(url.origin + '/');
+    await expect(tab.locator('#enter-fullscreen')).toBeHidden();
+    await tab.setViewportSize({ width: 568, height: 320 });
+    await expect(tab.locator('#live-iphone-install')).toBeVisible();
+    await expect(tab.locator('.instrument')).toHaveCount(0);
+    await screenshot(tab, 'iphone-live-install');
+    await tab.close();
+
+    const app = await context.newPage();
+    await app.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+    await app.setViewportSize({ width: 320, height: 568 });
+    await app.goto(url.href);
+    await expect(app.locator('#live-iphone-rotate')).toBeVisible();
+    await expect(app.locator('.instrument')).toHaveCount(0);
+    await app.setViewportSize({ width: 568, height: 320 });
+    await expect(app.locator('#live-pair')).toBeVisible();
+    await app.locator('#live-pair').tap();
+    await expect.poll(() => receiver.approvePairing()).toBe(true);
+    await expect(app.locator('#live-start')).toBeHidden();
+    await expect(app.locator('.key').last()).toBeInViewport();
+    await expect(app.locator('.string').last()).toBeInViewport();
+    await expect(app.locator('#back-to-launcher')).toBeInViewport();
+    await noOverflow(app);
+    async function keysFit() {
+      const lastKey = (await app.locator('.key').last().boundingBox())!;
+      const atlas = (await visual(app).boundingBox())!;
+      expect(lastKey.y + lastKey.height).toBeLessThanOrEqual(atlas.y + 1);
+      expect(lastKey.height).toBeGreaterThanOrEqual(26);
+    }
+    await keysFit();
+    await app.getByRole('button', { name: 'Развернуть Atlas' }).tap();
+    await keysFit();
+    const meter = (await app.locator('.visual-meter').boundingBox())!;
+    const readout = (await app.locator('.visual-readout').boundingBox())!;
+    expect(meter.y + meter.height).toBeLessThanOrEqual(readout.y + readout.height + 1);
+    expect(meter.y + meter.height).toBeLessThanOrEqual(321);
+    await screenshot(app, 'iphone-live-atlas');
+    await app.getByRole('button', { name: 'Свернуть Atlas' }).tap();
+    await app.locator('.hold').tap();
+    await app.getByRole('button', { name: 'Dm', exact: true }).tap();
+    await expect(visual(app)).toHaveAttribute('data-voices', '4');
+    await app.setViewportSize({ width: 320, height: 568 });
+    await expect(app.locator('#live-iphone-rotate')).toBeVisible();
+    await expect(app.locator('.instrument')).toBeHidden();
+    await app.setViewportSize({ width: 568, height: 320 });
+    await expect(app.locator('#live-start')).toBeHidden();
+    await expect(visual(app)).toHaveAttribute('data-voices', '0');
+    await screenshot(app, 'iphone-live-landscape');
+    await app.locator('#back-to-launcher').tap();
+    await expect(app.locator('#enter-fullscreen')).toBeVisible();
+  } finally {
+    await context.close();
+    await receiver.close();
+    await rm(temp, { force: true, recursive: true });
+  }
+});
+
+test('Vintage Poly loads and retains separate modulation controls on A and B', async ({ page, browserName }) => {
+  await open(page);
+  await page.locator('#tab-synths').click();
+  const a = page.locator('#synth-A-editor');
+  const b = page.locator('#synth-B-editor');
+  await a.getByRole('combobox').selectOption('vintage-poly');
+  await expect(a.getByRole('slider', { name: 'PWM' })).toHaveAttribute('aria-valuetext', '40%');
+  await expect(a.getByRole('slider', { name: 'Chorus' })).toHaveAttribute('aria-valuetext', '45%');
+  await a.getByRole('slider', { name: 'Sub' }).fill('60');
+  await b.getByRole('combobox').selectOption('vintage-poly');
+  await expect(b.getByRole('slider', { name: 'Sub' })).toHaveAttribute('aria-valuetext', '22%');
+  await a.getByRole('combobox').selectOption('classic');
+  await a.getByRole('combobox').selectOption('vintage-poly');
+  await expect(a.getByRole('slider', { name: 'Sub' })).toHaveAttribute('aria-valuetext', '60%');
+  if (browserName === 'chromium') {
+    await page.locator('#audio').click();
+    await expect(page.locator('#audio')).toHaveText('Звук включён');
+  }
+});
+
+test('Atlas uses Canvas 2D with readable stationary states in reduced motion', async ({ page, browserName }) => {
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (id: string, ...args: unknown[]) {
+      if (id.startsWith('webgl')) return null;
+      return Reflect.apply(original, this, [id, ...args]);
+    } as typeof original;
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  const graph = page.locator('.graphic');
+  await expect(graph).toHaveAttribute('data-renderer', 'canvas2d');
+  await screenshot(page, browserName + '-orbit-idle');
+  await page.getByRole('button', { name: 'Dm', exact: true }).press('Space');
+  await expect(page.locator('.graphic-chord')).toHaveText('Dm');
+  await page.locator('#lower-window .module-choice').click();
+  await page.locator('#lower-module-options [data-kind="arp"]').click();
+  await page.locator('#lower-window .arp-toggle').click();
+  await page.locator('#transport-toggle').click();
+  await expect(page.locator('.graphic-step')).toHaveText(/^\d+$/);
+  await screenshot(page, browserName + '-orbit-arp');
+});
+
 test('audio graph filters the intended bands and modulates only the configured channel', async ({ page }) => {
   await page.goto('/');
   test.skip(!await page.evaluate(() => typeof OfflineAudioContext === 'function'));

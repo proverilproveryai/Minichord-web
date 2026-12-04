@@ -69,6 +69,52 @@ test('the compiled stereo delay produces crossed repeats and feeds a separate st
 
 const rms = (values: Float32Array) => Math.sqrt(values.reduce((sum, value) => sum + value * value, 0) / values.length);
 
+test('Vintage Poly plays a chord, adds controllable sub and PWM, and releases every voice', async () => {
+  const dsp = await compile('vintage-poly');
+  const output = [new Float32Array(blockSize)];
+  function set(voice: number, values: Record<string, number>) {
+    for (const [parameter, value] of Object.entries(values)) {
+      dsp.setParamValue('/webchordus-vintage-poly/' + parameter + voice, value);
+    }
+  }
+  function render(blocks: number) {
+    const samples = new Float32Array(blocks * blockSize);
+    for (let block = 0; block < blocks; block++) {
+      dsp.compute([], output);
+      assert.ok(output[0].every(Number.isFinite));
+      samples.set(output[0], block * blockSize);
+    }
+    return samples;
+  }
+  function magnitude(samples: Float32Array, frequency: number) {
+    let sine = 0;
+    let cosine = 0;
+    samples.forEach((value, frame) => {
+      const phase = 2 * Math.PI * frequency * frame / sampleRate;
+      sine += value * Math.sin(phase);
+      cosine += value * Math.cos(phase);
+    });
+    return 2 * Math.hypot(sine, cosine) / samples.length;
+  }
+  const fundamentals = [375, 468.75, 562.5];
+  fundamentals.forEach((frequency, index) => {
+    set(index, { frequency, stamp: 1, level: 1, gate: 1, release: 0.43, pwm: 0, sub: 0 });
+  });
+  render(40);
+  const dry = render(4);
+  assert.ok(fundamentals.every(frequency => magnitude(dry, frequency) > 0.025));
+  set(0, { sub: 1 });
+  const withSub = render(4);
+  assert.ok(magnitude(withSub, 187.5) > magnitude(dry, 187.5) + 0.05);
+  set(0, { pwm: 1 });
+  const withPwm = render(4);
+  assert.ok(Math.abs(magnitude(withPwm, 750) - magnitude(withSub, 750)) > 0.005);
+  fundamentals.forEach((_, index) => set(index, { gate: 0 }));
+  assert.ok(rms(render(4)) > 0.015);
+  render(45);
+  assert.ok(rms(render(4)) < 0.00001);
+});
+
 test('the guitar re-tunes a reused voice, damps on release and cuts without a discontinuity', async () => {
   const dsp = await compile('guitar');
   const output = [new Float32Array(blockSize)];
