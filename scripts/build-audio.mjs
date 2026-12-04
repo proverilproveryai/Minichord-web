@@ -10,10 +10,10 @@ const output = fileURLToPath(new URL('../public/faust/', import.meta.url));
 const temporary = await mkdtemp(join(tmpdir(), 'minichord-faust-'));
 try {
   await mkdir(output, { recursive: true });
-  for (const [source, prefix] of [['minichord', 'dsp'], ['guitar', 'guitar'], ['effects', 'effects']]) {
+  for (const [source, prefix] of [['minichord', 'dsp'], ['guitar', 'guitar'], ['harpsichord', 'harpsichord'], ['delay', 'delay'], ['reverb', 'reverb'], ['shimmer', 'shimmer']]) {
     const target = join(temporary, source);
     execFileSync(process.execPath, [join(packageRoot, 'scripts/faust2wasm.js'), join(sources, source + '.dsp'),
-      target, '-no-template'], { stdio: 'inherit' });
+      target, '-no-template', '-I', sources], { stdio: 'inherit' });
     await Promise.all(['module.wasm', 'meta.json'].map(name =>
       copyFile(join(target, 'dsp-' + name), join(output, prefix + '-' + name))));
   }

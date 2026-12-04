@@ -167,10 +167,11 @@ test('routes notes per part and releases held notes on Live stop and on disconne
   socket.send(JSON.stringify({ type: 'ping', sentAt: 12 }));
   assert.match(JSON.stringify(await pong), /"type":"pong","sentAt":12/);
   const playing = message(socket);
-  receiver.transport(8.5, 120, 1, 7, 8, 3, 120, 480);
+  receiver.transport(8.5, 120, 1, 7, 8, 3, 120, 480, 1, 7, 3.5);
   const sample = await playing;
   assert.equal(sample.position, 8.5);
   assert.deepEqual(sample.meter, { numerator: 7, denominator: 8, offset: 2.5 });
+  assert.deepEqual(sample.loop, { start: 7, length: 3.5 });
   const released = message(socket);
   receiver.transport(8.75, 120, 0);
   assert.equal((await released).type, 'release');

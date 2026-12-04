@@ -1,10 +1,12 @@
 import {
-  ROWS, STRING_COUNT, Instrument, nameOfPitch,
+  ROWS, STRING_COUNT, DEFAULT_VELOCITY, Instrument, nameOfPitch,
   type ModuleKind, type PlayingInput, type PlayingWindow, type SharedHarmony,
 } from './instrument.ts';
 import { renderKnobs } from './module-knobs.ts';
 import { setupModulePicker } from './module-picker.ts';
 import type { Arpeggiator } from './arpeggiator.ts';
+import type { EuclideanPulse } from './euclidean-pulse.ts';
+import { mountPulse } from './pulse-ui.ts';
 
 type Dispatch = (input: PlayingInput, audioDelay?: number) => void;
 type Action = (id: string) => PlayingInput;
@@ -23,6 +25,7 @@ export function mountPlayingWindow(
   play: (events: ReturnType<Instrument['dispatch']>, audioDelay?: number) => void,
   onHarmonyChange: () => void,
   arp: Arpeggiator | undefined,
+  pulse: EuclideanPulse | undefined,
   syncArps: () => void,
   silenceAudio: () => void,
 ): ModuleView & { silence: (keepArpArmed?: boolean) => void } {
@@ -52,12 +55,18 @@ export function mountPlayingWindow(
     host.dataset.module = kind;
     if (kind === 'harp') return mountHarp(content, knobs, instrument, dispatch);
     if (kind === 'arp' && arp) return mountArpeggiator(content, knobs, instrument, arp, syncArps);
+    if (kind === 'pulse' && pulse) return mountPulse(content, knobs, pulse, syncArps);
     return mountChords(content, knobs, instrument, dispatch);
   }
 
   function silence(keepArpArmed = false): void {
-    if (keepArpArmed) arp?.stop();
-    else arp?.setArmed(false);
+    if (keepArpArmed) {
+      arp?.stop();
+      pulse?.stop();
+    } else {
+      arp?.setArmed(false);
+      pulse?.setArmed(false);
+    }
     dispatch({ type: 'silence' });
     releaseInputs();
     view.refresh();
@@ -130,10 +139,10 @@ function mountArpeggiator(
     refresh();
   });
   const cancelKnobs = renderKnobs(knobs, arp.settings, [
-    { key: 'direction', label: 'Направление', compactLabel: 'Ход', min: 0, max: 2, labels: ['↑', '↓', '↑↓'] },
-    { key: 'octaves', label: 'Октавы', min: 1, max: 3 },
-    { key: 'division', label: 'Деление', min: 0, max: 3, labels: ['1/4', '1/8', '1/16', '1/8 триоль'] },
-    { key: 'gate', label: 'Gate, %', min: 10, max: 90 },
+    { key: 'direction', reset: 0, label: 'Направление', compactLabel: 'Ход', min: 0, max: 2, labels: ['↑', '↓', '↑↓'] },
+    { key: 'octaves', reset: 1, label: 'Октавы', min: 1, max: 3 },
+    { key: 'division', reset: 1, label: 'Деление', min: 0, max: 3, labels: ['1/4', '1/8', '1/16', '1/8 триоль'] },
+    { key: 'gate', reset: 50, label: 'Gate, %', min: 10, max: 90 },
   ], sync);
   refresh();
   return { refresh, releaseInputs: cancelKnobs };
@@ -253,10 +262,10 @@ function mountChords(
     paint();
   });
   const cancelKnobs = renderKnobs(knobs, instrument.chordSettings, [
-    { key: 'octave', label: 'Октава', min: -2, max: 2 },
-    { key: 'velocity', label: 'Velocity', compactLabel: 'Сила', min: 1, max: 127 },
-    { key: 'inversion', label: 'Обращение', compactLabel: 'Обр.', min: 0, max: 3, labels: ['Осн.', '1', '2', '3'] },
-    { key: 'spread', label: 'Раскладка', compactLabel: 'Охват', min: 0, max: 1, labels: ['Обычная', 'Широкая'] },
+    { key: 'octave', reset: 0, label: 'Октава', min: -2, max: 2 },
+    { key: 'velocity', reset: DEFAULT_VELOCITY, label: 'Velocity', compactLabel: 'Сила', min: 1, max: 127 },
+    { key: 'inversion', reset: 0, label: 'Обращение', compactLabel: 'Обр.', min: 0, max: 3, labels: ['Осн.', '1', '2', '3'] },
+    { key: 'spread', reset: 0, label: 'Раскладка', compactLabel: 'Охват', min: 0, max: 1, labels: ['Обычная', 'Широкая'] },
   ], refresh);
   refresh();
   return {
@@ -363,10 +372,10 @@ function mountHarp(
     controls.bind(button, id => ({ type: 'string', id, string: index }), false);
   }
   const cancelKnobs = renderKnobs(knobs, instrument.harpSettings, [
-    { key: 'octave', label: 'Октава', min: -2, max: 0 },
-    { key: 'velocity', label: 'Velocity', compactLabel: 'Сила', min: 1, max: 127 },
-    { key: 'octaves', label: 'Октавы', min: 1, max: 4 },
-    { key: 'order', label: 'Порядок', compactLabel: 'Ход', min: 0, max: 1, labels: ['Прямой', 'Обратный'] },
+    { key: 'octave', reset: 0, label: 'Октава', min: -2, max: 0 },
+    { key: 'velocity', reset: DEFAULT_VELOCITY, label: 'Velocity', compactLabel: 'Сила', min: 1, max: 127 },
+    { key: 'octaves', reset: 4, label: 'Октавы', min: 1, max: 4 },
+    { key: 'order', reset: 0, label: 'Порядок', compactLabel: 'Ход', min: 0, max: 1, labels: ['Прямой', 'Обратный'] },
   ], refresh);
   refresh();
 

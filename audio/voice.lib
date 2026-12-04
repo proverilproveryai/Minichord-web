@@ -1,0 +1,27 @@
+import("stdfaust.lib");
+
+attack(i) = hslider("attack%i", 0.01, 0.001, 1, 0.001);
+decay(i) = hslider("decay%i", 0.12, 0.001, 2, 0.001);
+sustain(i) = hslider("sustain%i", 0.7, 0, 1, 0.01);
+release(i) = hslider("release%i", 0.16, 0.001, 3, 0.001);
+vibrato(i) = hslider("vibrato%i", 0, 0, 1, 0.01);
+
+// Each DSP instance belongs to one playing window. These controls are
+// independent of individual gates, so they also affect held and releasing notes.
+smoothControl = si.smooth((ba.time > 0) * ba.tau2pole(0.012));
+pitchRatio = pow(2, ((hslider("pitch", 0, -12, 12, 1) + hslider("bend", 0, -1, 1, 0.01)) : smoothControl) / 12);
+
+adsr(i, pressed, reset) = lastHeld * releaseGain
+with {
+  age = (+(1) : min(4 * ma.SR) : *(1 - reset)) ~ _;
+  seconds = age / ma.SR;
+  rise = min(1.0, seconds / attack(i));
+  fall = max(0.0, 1 - max(0.0, seconds - attack(i)) / decay(i));
+  held = rise * (sustain(i) + (1 - sustain(i)) * fall);
+  lastHeld = +(pressed * held) ~ *(1 - pressed);
+  step = select2(pressed, -1 / (release(i) * ma.SR), 1);
+  releaseGain = (+(step) : max(0.0) : min(1.0)) ~ _;
+};
+
+fade(cut) = (\(previous).(min(1.0, max(0.0, (1 - cut) + previous - cut / (0.005 * ma.SR))))) ~ _;
+vibratoRatio(i) = pow(2, vibrato(i) * os.osc(5.2) * (0.35 / 12));

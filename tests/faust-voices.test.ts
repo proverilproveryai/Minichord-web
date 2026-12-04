@@ -2,18 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BlockParameterQueue, FAUST_VOICES, type VoiceParameters } from '../src/faust-audio.ts';
 import { FaustVoiceBank } from '../src/faust-voices.ts';
-import { delaySeconds } from '../src/effects.ts';
+import { createPatch, MODELS, voiceShape } from '../src/synth-patch.ts';
+import { delaySeconds, filterSetting } from '../src/effects.ts';
 import type { NoteEvent } from '../src/instrument.ts';
 
 const attack = (voice: string, note = 60): Extract<NoteEvent, { type: 'noteOn' }> =>
   ({ type: 'noteOn', window: 'upper', voice, note, velocity: 90, timbre: 'harp' });
-const release = (voice: string): NoteEvent => ({ type: 'noteOff', window: 'upper', voice, note: 60 });
+const shape = voiceShape(createPatch());
 
 function fixture(blockDuration = 0) {
   const writes: Array<{ voice: number; values: VoiceParameters; at: number }> = [];
   const cuts: Array<[number, number]> = [];
   const bank = new FaustVoiceBank({
     blockDuration,
+    setPerformance: () => {},
     write: (voice, values, at) => writes.push({ voice, values, at }),
     cancel: (voice, at) => cuts.push([voice, at]),
   });
@@ -37,9 +39,8 @@ test('the fallback applies due writes in order and removes cancelled voice write
 test('arp gates last at least one audio block and cancel at the current audio time', () => {
   const block = 512 / 48000;
   const { bank, writes, cuts } = fixture(block);
-  const cancel = bank.schedule(attack('arp'), 1, 1.03, 1.035);
+  const { cancel } = bank.schedule(attack('arp'), 1, 1.03, 1.035, { ...shape, minimum: 0 });
   assert.equal(writes[0].at, 1.03);
-  assert.equal(writes[0].values.fast, 1);
   assert.deepEqual(writes[1], { voice: 0, values: { gate: 0 }, at: 1.03 + block });
   cancel(1.015);
   assert.deepEqual(cuts, [[0, 1.015]]);
@@ -48,9 +49,9 @@ test('arp gates last at least one audio block and cancel at the current audio ti
 
 test('a full bank steals the oldest releasing voice and ignores cancellation from its old owner', () => {
   const { bank, writes, cuts } = fixture();
-  for (let index = 0; index < FAUST_VOICES - 1; index++) bank.play([attack(String(index))], index * .001, 0);
-  const cancel = bank.schedule(attack('arp'), .016, .016, .05);
-  bank.play([attack('new')], .055, 0);
+  for (let index = 0; index < FAUST_VOICES - 1; index++) bank.attack(attack(String(index)), index * .001, 0, shape);
+  const { cancel } = bank.schedule(attack('arp'), .016, .016, .05, { ...shape, minimum: 0 });
+  bank.attack(attack('new'), .055, 0, shape);
   assert.deepEqual(cuts, [[15, .055]]);
   const latest = writes.at(-1)!;
   assert.equal(latest.voice, 15);
@@ -62,14 +63,14 @@ test('a full bank steals the oldest releasing voice and ignores cancellation fro
 test('fading slot reuse waits for a full fallback block and future starts stay cancellable', () => {
   const block = 512 / 48000;
   const { bank, writes, cuts } = fixture(block);
-  for (let index = 0; index < FAUST_VOICES; index++) bank.play([attack(String(index))], 0, 0);
+  for (let index = 0; index < FAUST_VOICES; index++) bank.attack(attack(String(index)), 0, 0, shape);
   bank.silence(1);
-  bank.play([attack('after fade')], 1, 0);
+  bank.attack(attack('after fade'), 1, 0, shape);
   assert.equal(writes.at(-1)?.at, 1 + .005 + block);
-  const cancel = bank.schedule(attack('future'), 2, 2.2, 2.25);
+  const { cancel } = bank.schedule(attack('future'), 2, 2.2, 2.25, shape);
   cancel(2.05);
   const voice = cuts.at(-1)![0];
-  bank.play([attack('immediate')], 2.05, 0);
+  bank.attack(attack('immediate'), 2.05, 0, shape);
   assert.equal(writes.at(-1)?.voice, voice);
   assert.equal(writes.at(-1)?.at, 2.05);
 });
@@ -83,10 +84,39 @@ test('effect delay maps clock divisions to seconds and stays inside the DSP buff
 
 test('a full held bank steals the oldest active voice and silence clears the other slots', () => {
   const { bank, writes, cuts } = fixture();
-  for (let index = 0; index < FAUST_VOICES; index++) bank.play([attack(String(index))], index * .001, 0);
-  bank.play([attack('new'), release('0')], .04, 0);
+  for (let index = 0; index < FAUST_VOICES; index++) bank.attack(attack(String(index)), index * .001, 0, shape);
+  bank.attack(attack('new'), .04, 0, shape);
+  bank.releaseHeld('0', .04);
   assert.deepEqual(cuts, [[0, .04]]);
   assert.equal(writes.at(-1)?.values.gate, 1);
   bank.silence(.05);
   assert.equal(cuts.filter(([, time]) => time === .05).length, FAUST_VOICES);
+});
+
+test('short taps and arpeggiator gates complete attack and decay for every model', () => {
+  for (const model of MODELS) {
+    const patch = createPatch();
+    patch.model = model;
+    const voice = voiceShape(patch);
+    const { bank, writes, cuts } = fixture();
+    bank.attack(attack('tap'), 1, 0, voice);
+    bank.releaseHeld('tap', 1.001);
+    bank.attack(attack('tap'), 1.002, 0, voice);
+    bank.releaseHeld('tap', 1.5);
+    bank.schedule(attack('arp'), 2, 2.02, 2.025, voice);
+    assert.deepEqual(writes.filter(write => write.values.gate === 0).map(write => write.at),
+      [1 + voice.minimum, 1.5, 2.02 + voice.minimum]);
+    const attacks = writes.filter(write => write.values.gate === 1);
+    assert.notEqual(attacks[0].voice, attacks[1].voice, 'Repeating a tap leaves its previous envelope intact');
+    assert.equal(writes[2].at, 1 + voice.minimum + voice.tail);
+    assert.deepEqual(cuts, []);
+  }
+});
+
+test('filter positions progress from wide open to deeper lowpass or highpass', () => {
+  assert.deepEqual(filterSetting(0), { type: 'bypass', frequency: 0 });
+  assert.deepEqual(filterSetting(-100), { type: 'lowpass', frequency: 200 });
+  assert.deepEqual(filterSetting(100), { type: 'highpass', frequency: 4000 });
+  assert.ok(filterSetting(-1).frequency > filterSetting(-100).frequency);
+  assert.ok(filterSetting(1).frequency < filterSetting(100).frequency);
 });

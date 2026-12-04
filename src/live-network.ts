@@ -14,10 +14,7 @@ export function setupLiveNetwork(
   sessionChanged: LiveSessionChanged,
 ): { midi: MidiOutput; transport: TransportSource } {
   const status = document.querySelector('#midi-status')!;
-  const monitor = document.querySelector<HTMLElement>('#clock-monitor')!;
-  const state = document.querySelector('#clock-state')!;
-  const phase = document.querySelector<HTMLProgressElement>('#clock-phase')!;
-  const stats = document.querySelector('#clock-stats')!;
+  const latency = document.querySelector<HTMLElement>('#live-latency')!;
   const counter = document.querySelector<HTMLElement>('#live-beat-counter')!;
   const bpm = document.querySelector<HTMLOutputElement>('#live-bpm')!;
   const circle = document.querySelector<HTMLElement>('#live-beat-circle')!;
@@ -83,15 +80,9 @@ export function setupLiveNetwork(
     drawCounter(now);
     const sample = clock.sample(now);
     if (sample?.state === 'lost') transportChanged();
-    phase.value = sample?.state === 'playing' ? sample.phase : 0;
     const rtt = sample?.state === 'lost' ? undefined : sample?.rtt;
-    stats.textContent = rtt === undefined ? '' : 'Отклик Wi-Fi ' + rtt.toFixed(0) + ' мс';
-    if (!sample) state.textContent = 'Ожидание транспорта Live';
-    else if (sample.state === 'lost') state.textContent = 'Сигнал транспорта Live потерян';
-    else {
-      state.textContent = (sample.state === 'playing' ? 'Live играет' : 'Live остановлен')
-        + ' · ' + sample.tempo.toFixed(1) + ' BPM · Доля ' + (Math.floor(sample.position) + 1);
-    }
+    latency.hidden = rtt === undefined;
+    if (rtt !== undefined) latency.textContent = 'Отклик Wi-Fi ' + rtt.toFixed(0) + ' мс';
     if (!active) return;
     if (now - lastMessage > 4500) socket?.close();
     else if (now - lastPing >= 1000 && socket?.readyState === WebSocket.OPEN) {
@@ -117,7 +108,6 @@ export function setupLiveNetwork(
       switch (message?.type) {
         case 'hello':
           active = true;
-          monitor.hidden = false;
           session.connected();
           lastPing = -Infinity;
           applyRoutes();
@@ -150,7 +140,6 @@ export function setupLiveNetwork(
       clock = new LiveTransport();
       silence();
       tick();
-      monitor.hidden = true;
       session.disconnected(wasConnected);
     });
   }

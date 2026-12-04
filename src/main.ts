@@ -1,6 +1,7 @@
 import './style.css';
 import { mountInstrument } from './instrument-ui.ts';
 import { isLivePage } from './live-network.ts';
+import { mountLiveLinkForm } from './live-link-ui.ts';
 
 const live = isLivePage();
 const standalone =
@@ -9,22 +10,16 @@ const standalone =
 const appleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-const mobile = appleMobile || /Android|Mobile/.test(navigator.userAgent);
-const portrait = window.matchMedia('(orientation: portrait)');
-const rotation = document.querySelector<HTMLElement>('#rotate-screen')!;
 const entry = document.querySelector<HTMLElement>('#entry')!;
 const enter = document.querySelector<HTMLButtonElement>('#enter-fullscreen')!;
 const status = document.querySelector<HTMLElement>('#fullscreen-status')!;
 const template = document.querySelector<HTMLTemplateElement>('#instrument-template')!;
 const target = document.documentElement;
-const blocked = () => mobile && portrait.matches;
 let application: HTMLElement | undefined;
 let instrument: ReturnType<typeof mountInstrument> | undefined;
 let requesting = false;
-let resumeAfterRotation = false;
 
 function showInstrument(): void {
-  if (blocked()) return;
   target.dataset.performance = '';
   if (!application) {
     application = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
@@ -37,10 +32,8 @@ function showInstrument(): void {
     }
   }
   entry.hidden = true;
-  rotation.hidden = true;
   application.hidden = false;
-  if (!live && !resumeAfterRotation) instrument?.openChords();
-  resumeAfterRotation = false;
+  if (!live) instrument?.openChords();
 }
 
 function hideInstrument(): void {
@@ -72,36 +65,20 @@ function showLauncher(): void {
 }
 
 function leaveInstrument(): void {
-  if (blocked()) {
-    updateOrientation();
-    return;
-  }
   hideInstrument();
   showLauncher();
   if (!enter.hidden) enter.focus();
 }
 
-function updateOrientation(): void {
-  const needsRotation = blocked();
-  rotation.hidden = !needsRotation;
-  if (needsRotation) {
-    if (application && !application.hidden) resumeAfterRotation = true;
-    hideInstrument();
-    entry.hidden = true;
-  } else if ((standalone && live) || (resumeAfterRotation && (standalone || document.fullscreenElement === target))) {
-    showInstrument();
-  } else if (!application || application.hidden) {
-    showLauncher();
-  }
-}
-
 if (!live) {
   document.querySelector<HTMLElement>('#pages-welcome')!.hidden = false;
   document.querySelector<HTMLElement>('#download-live')!.hidden = false;
+  document.querySelector<HTMLElement>('#live-help')!.hidden = false;
+  mountLiveLinkForm(document.querySelector<HTMLElement>('#alternate-live-link')!);
 }
 
 enter.addEventListener('click', () => {
-  if (blocked() || requesting) return;
+  if (requesting) return;
   if (standalone) {
     showInstrument();
     return;
@@ -112,10 +89,8 @@ enter.addEventListener('click', () => {
   void target.requestFullscreen().catch(() => {
     requesting = false;
     enter.disabled = false;
-    if (!blocked()) {
-      showMessage('Не удалось развернуть инструмент. Попробуйте ещё раз.');
-      enter.focus();
-    }
+    showMessage('Не удалось развернуть инструмент. Попробуйте ещё раз.');
+    enter.focus();
   });
 });
 
@@ -128,5 +103,5 @@ document.addEventListener('fullscreenchange', () => {
     leaveInstrument();
   }
 });
-if (mobile) portrait.addEventListener('change', updateOrientation);
-updateOrientation();
+if (standalone && live) showInstrument();
+else showLauncher();

@@ -6,7 +6,9 @@ import { isLivePage } from './live-network.ts';
 import type { LiveSessionChanged } from './live-session.ts';
 import { mountPlayingWindow } from './performance-ui.ts';
 import { Arpeggiator } from './arpeggiator.ts';
+import { EuclideanPulse } from './euclidean-pulse.ts';
 import { InternalTransport } from './transport.ts';
+import { mountPitchBend } from './pitch-bend.ts';
 
 function element<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
@@ -19,17 +21,22 @@ export function mountInstrument(suspendOnBlur: boolean): {
   const audioButton = element<HTMLButtonElement>('audio');
   const application = audioButton.closest<HTMLElement>('.instrument')!;
   const live = isLivePage();
-  const liveGuide = element('live-start-guide');
+  const liveStart = element('live-start');
+  const liveCard = element('live-session-card');
   const liveWarning = element('live-warning');
   if (live) {
     application.dataset.awaitingLive = '';
-    liveGuide.hidden = false;
+    liveStart.hidden = false;
   }
   const sessionChanged: LiveSessionChanged = (state, label) => {
     if ('awaitingLive' in application.dataset) {
       if (state === 'connected') {
         delete application.dataset.awaitingLive;
-        liveGuide.hidden = true;
+        element('live-start-guide').hidden = true;
+        const settings = element('live-session-settings');
+        settings.append(liveCard);
+        settings.hidden = false;
+        liveStart.hidden = true;
         openChords();
       }
       return;
@@ -41,18 +48,24 @@ export function mountInstrument(suspendOnBlur: boolean): {
   const synth = new Synth();
   const { midi, transport } = setupMidiPanel(silence, runArps, sessionChanged);
   if (transport instanceof InternalTransport) application.dataset.clock = 'internal';
-  const arpOutput = {
-    scheduleAudio: synth.scheduleArpeggio.bind(synth),
+  const sequenceOutput = {
+    scheduleAudio: synth.scheduleNote.bind(synth),
     playMidi: (event: NoteEvent) => midi.play([event]),
   };
-  const arp = new Arpeggiator('lower', arpOutput);
+  const arp = new Arpeggiator('lower', sequenceOutput);
+  const pulse = new EuclideanPulse('lower', sequenceOutput);
+  pulse.setHarmony(harmony.current.chord);
   arp.setHarmony(harmony.current.chord, harmony.roots);
   const windows = {
     upper: mountPlayingWindow(element('upper-window'), 'upper', 'chord', harmony, play, refreshHarmony,
-      undefined, runArps, () => synth.silenceWindow('upper')),
+      undefined, undefined, runArps, () => synth.silenceWindow('upper')),
     lower: mountPlayingWindow(element('lower-window'), 'lower', 'harp', harmony, play, refreshHarmony,
-      arp, runArps, () => synth.silenceWindow('lower')),
+      arp, pulse, runArps, () => synth.silenceWindow('lower')),
   };
+  const resetBends = ([['upper', 'Верхнее окно'], ['lower', 'Нижнее окно']] as const).map(([window, label]) => {
+    const host = element(window + '-window').querySelector<HTMLElement>('.bend-wheel')!;
+    return mountPitchBend(host, 'Pitch Bend, ' + label, value => synth.setBend(window, value));
+  });
   const { upper, lower } = windows;
   let arpTimer: number | undefined;
 
@@ -61,10 +74,14 @@ export function mountInstrument(suspendOnBlur: boolean): {
     const snapshot = transport.read(now);
     if ('bpm' in snapshot) synth.effects.setTempo(snapshot.bpm);
     if (application.dataset.transport !== snapshot.state) application.dataset.transport = snapshot.state;
-    const wasArmed = arp.armed;
-    const nextDue = arp.update(snapshot, now) ?? Infinity;
-    if (arp.armed !== wasArmed) lower.refresh();
-    if (snapshot.state === 'playing' && arp.armed) {
+    const arpWasArmed = arp.armed;
+    const pulseWasArmed = pulse.armed;
+    const pulseStep = pulse.currentStep;
+    const pattern = pulse.patternRevision;
+    const nextDue = Math.min(arp.update(snapshot, now) ?? Infinity, pulse.update(snapshot, now) ?? Infinity);
+    if (arp.armed !== arpWasArmed || pulse.armed !== pulseWasArmed || pulse.currentStep !== pulseStep
+        || pulse.patternRevision !== pattern) lower.refresh();
+    if (snapshot.state === 'playing' && (arp.armed || pulse.armed)) {
       const delay = Math.max(1, Math.min(12, nextDue - performance.now()));
       arpTimer = window.setTimeout(() => runArps(), delay);
     }
@@ -77,6 +94,7 @@ export function mountInstrument(suspendOnBlur: boolean): {
 
   function refreshHarmony(): void {
     arp.setHarmony(harmony.current.chord, harmony.roots);
+    pulse.setHarmony(harmony.current.chord);
     upper.refresh();
     lower.refresh();
     runArps();
@@ -94,6 +112,7 @@ export function mountInstrument(suspendOnBlur: boolean): {
   }
 
   function silence(keepArpsArmed = false): void {
+    for (const reset of resetBends) reset();
     upper.silence(keepArpsArmed);
     lower.silence(keepArpsArmed);
     synth.silence();
@@ -101,13 +120,16 @@ export function mountInstrument(suspendOnBlur: boolean): {
     runArps();
   }
 
-  const sections = ['chords', 'knobs', 'synths', 'effects', 'connection'] as const;
+  const sections = ['chords', 'routing', 'synths', 'effects'] as const;
   const tabs = sections.map(section => element<HTMLButtonElement>('tab-' + section));
   const panels = sections.map(section => element('panel-' + section));
   let selected = 0;
 
   function openSection(index: number, focus = false): void {
-    if (selected === 0 && index !== 0) upper.releaseInputs();
+    if (selected === 0 && index !== 0) {
+      upper.releaseInputs();
+      resetBends[0]();
+    }
     selected = index;
     tabs.forEach((tab, position) => {
       const current = position === index;
@@ -123,9 +145,10 @@ export function mountInstrument(suspendOnBlur: boolean): {
   }
 
   if (live) {
-    const connectionTab = sections.indexOf('connection');
-    openSection(connectionTab);
-    liveWarning.addEventListener('click', () => openSection(connectionTab, true));
+    liveWarning.addEventListener('click', () => {
+      openSection(sections.indexOf('routing'), true);
+      liveCard.scrollIntoView({ block: 'nearest' });
+    });
   }
 
   tabs.forEach((tab, index) => {
@@ -148,13 +171,17 @@ export function mountInstrument(suspendOnBlur: boolean): {
   const suspend = () => silence();
   document.addEventListener('visibilitychange', () => { if (document.hidden) suspend(); });
   window.addEventListener('pagehide', suspend);
-  if (suspendOnBlur) window.addEventListener('blur', suspend);
+  window.addEventListener('blur', () => {
+    if (suspendOnBlur) suspend();
+    else for (const reset of resetBends) reset();
+  });
   window.screen.orientation?.addEventListener('change', suspend);
   window.matchMedia('(orientation: landscape)').addEventListener('change', suspend);
 
   mountSoundSettings(synth, () => {
     const now = performance.now();
     arp.refreshPendingAudio(now);
+    pulse.refreshPendingAudio(now);
     runArps(now);
   });
 

@@ -1,6 +1,7 @@
 export type KnobScale = {
   label: string;
   compactLabel?: string;
+  reset: number;
   min: number;
   max: number;
   step?: number;
@@ -24,7 +25,7 @@ export function renderKnobs<Key extends string>(
 }
 
 export function createKnob(
-  { label: name, compactLabel, min, max, step = 1, labels, format }: KnobScale,
+  { label: name, compactLabel, reset, min, max, step = 1, labels, format }: KnobScale,
   initial: number,
   onChange: (value: number) => void,
 ) {
@@ -72,36 +73,62 @@ export function createKnob(
 
   // Keep the native slider for keyboard and assistive technology. A dial moves with a vertical drag.
   const pixelsPerStep = Math.min(120 * step / (max - min), 16);
-  let drag: { pointer: number; y: number; value: number } | undefined;
+  type Point = { x: number; y: number };
+  const near = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) <= 10;
+  let lastTap: (Point & { at: number }) | undefined;
+  let drag: (Point & { pointer: number; value: number; at: number; moved: boolean }) | undefined;
+  function set(value: number): void {
+    if (value === input.valueAsNumber) return;
+    input.valueAsNumber = value;
+    input.dispatchEvent(new Event('input'));
+  }
   control.addEventListener('pointerdown', event => {
     if (event.button !== 0 || drag || input.disabled) return;
     event.preventDefault();
     control.setPointerCapture(event.pointerId);
-    drag = { pointer: event.pointerId, y: event.clientY, value: input.valueAsNumber };
+    drag = {
+      pointer: event.pointerId, x: event.clientX, y: event.clientY,
+      value: input.valueAsNumber, at: event.timeStamp, moved: false,
+    };
   });
   control.addEventListener('pointermove', event => {
     if (event.pointerId !== drag?.pointer) return;
     const steps = Math.round((drag.y - event.clientY) / pixelsPerStep);
     const value = Number(Math.max(min, Math.min(max, drag.value + steps * step)).toPrecision(12));
-    if (value === input.valueAsNumber) return;
-    input.valueAsNumber = value;
-    input.dispatchEvent(new Event('input'));
+    if (value !== drag.value || !near(drag, { x: event.clientX, y: event.clientY })) drag.moved = true;
+    set(value);
   });
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+  control.addEventListener('pointerup', event => {
+    if (event.pointerId !== drag?.pointer) return;
+    const tap = { x: event.clientX, y: event.clientY, at: event.timeStamp };
+    const moved = drag.moved || !near(drag, tap) || tap.at - drag.at > 300;
+    drag = undefined;
+    if (moved) lastTap = undefined;
+    else if (lastTap && tap.at - lastTap.at <= 320 && near(tap, lastTap)) {
+      lastTap = undefined;
+      set(reset);
+    } else lastTap = tap;
+  });
+  for (const type of ['pointercancel', 'lostpointercapture'] as const) {
     control.addEventListener(type, event => {
-      if (event.pointerId === drag?.pointer) drag = undefined;
+      if (event.pointerId !== drag?.pointer) return;
+      drag = undefined;
+      lastTap = undefined;
     });
   }
   control.append(input, dial);
   label.append(title, control, readout);
   return {
     element: label,
+    get value(): number { return input.valueAsNumber; },
     setValue(value: number, disabled = false) {
+      lastTap = undefined;
       input.value = String(value);
       input.disabled = disabled;
       update();
     },
     cancelDrag() {
+      lastTap = undefined;
       if (!drag) return;
       const { pointer } = drag;
       drag = undefined;

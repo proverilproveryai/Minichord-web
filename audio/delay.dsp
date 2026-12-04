@@ -1,10 +1,8 @@
-declare name "minichord-fx";
+declare name "webchordus-delay";
 import("stdfaust.lib");
 
 delayTime = hslider("delayTime", 0.375, 0.005, 3, 0.001);
 feedback = hslider("feedback", 0.35, 0, 0.75, 0.001) : si.smoo;
-tail = hslider("tail", 1.8, 0.5, 6, 0.01) : si.smooth((ba.time > 0) * ba.tau2pole(0.1)) : max(0.5);
-
 // A smoothed fractional delay and crossed stereo feedback, as in Spyro.
 echo(l, r) = (l, r * 0.25) : ((si.bus(2), si.bus(2) :> si.bus(2)) : delay) ~ (ro.cross(2) : par(i, 2, *(feedback)))
 with {
@@ -12,7 +10,4 @@ with {
   delay = par(i, 2, de.fdelay(576000, samples) : fi.lowpass(1, 5000));
 };
 
-room(l, r) = re.zita_rev1_stereo(60, 200, 6000, tail, tail * 0.7, 96000, l, r);
-
-// Stereo delay send, stereo reverb send, wet-only stereo return.
-process = (echo, room) :> si.bus(2);
+process = echo;

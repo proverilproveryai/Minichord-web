@@ -1,18 +1,18 @@
 import { DEFAULT_VELOCITY, type NoteEvent } from './instrument.ts';
-import { FAUST_VOICES, type FaustVoiceControls } from './faust-audio.ts';
-import type { VoiceShape } from './synth-patch.ts';
+import { FAUST_VOICES, type FaustVoiceControls, type PerformanceParameter } from './faust-audio.ts';
+import type { Envelope, VoiceShape } from './synth-patch.ts';
 
 type NoteOn = Extract<NoteEvent, { type: 'noteOn' }>;
 const FADE_SECONDS = 0.005;
-type Voice = {
-  index: number;
-  id: string;
+export type VoiceEnvelope = {
+  envelope: Envelope;
+  cancelled: boolean;
   startedAt: number;
   releaseAt: number;
   freeAt: number;
-  minDuration: number;
-  tail: number;
 };
+
+type Voice = VoiceEnvelope & { index: number; id: string; minDuration: number; tail: number };
 
 export class FaustVoiceBank {
   private readonly controls: FaustVoiceControls;
@@ -25,20 +25,15 @@ export class FaustVoiceBank {
     this.controls = controls;
   }
 
-  play(events: readonly NoteEvent[], now: number, delay: number, shape?: VoiceShape): void {
-    for (const event of events) {
-      if (event.type === 'noteOn') {
-        this.attack(event, now, delay, shape);
-      } else {
-        this.releaseHeld(event.voice, now);
-      }
-    }
+  setPerformance(parameter: PerformanceParameter, value: number): void {
+    this.controls.setPerformance(parameter, value);
   }
 
-  attack(event: NoteOn, now: number, delay: number, shape?: VoiceShape): void {
-    const current = this.held.get(event.voice);
-    if (current) this.cancel(current, now);
-    this.held.set(event.voice, this.start(event, now, now + delay, false, shape));
+  attack(event: NoteOn, now: number, delay: number, shape: VoiceShape): VoiceEnvelope {
+    this.releaseHeld(event.voice, now);
+    const voice = this.start(event, now, now + delay, shape);
+    this.held.set(event.voice, voice);
+    return voice;
   }
 
   releaseHeld(id: string, now: number): void {
@@ -48,10 +43,10 @@ export class FaustVoiceBank {
     this.release(voice, now);
   }
 
-  schedule(event: NoteOn, now: number, at: number, until: number, shape?: VoiceShape): (at: number) => void {
-    const voice = this.start(event, now, at, true, shape);
-    this.release(voice, until);
-    return cancelledAt => this.cancel(voice, cancelledAt);
+  schedule(event: NoteOn, now: number, at: number, until: number, shape: VoiceShape) {
+    const voice = this.start(event, now, at, shape);
+    this.release(voice, voice.startedAt + Math.max(0, until - at));
+    return { voice, cancel: (cancelledAt: number) => this.cancel(voice, cancelledAt) };
   }
 
   silence(now: number): void {
@@ -60,33 +55,35 @@ export class FaustVoiceBank {
     }
   }
 
-  private start(event: NoteOn, now: number, at: number, fast: boolean, shape?: VoiceShape): Voice {
+  private start(event: NoteOn, now: number, at: number, shape: VoiceShape): Voice {
     const index = this.chooseSlot(now, at);
     const previous = this.slots[index];
-    if (previous) this.cancel(previous, now);
+    if (previous && previous.freeAt > now) this.cancel(previous, now);
     const startedAt = Math.max(at, this.reusableAt[index]);
     const harp = event.timbre === 'harp';
     this.stamp = (this.stamp % 1048575) + 1;
     const voice = {
       index, id: event.voice, startedAt, releaseAt: Infinity, freeAt: Infinity,
-      minDuration: shape?.minimum ?? (fast ? 0 : harp ? 0.024 : 0.035),
-      tail: shape?.tail ?? (fast ? 0.05 : 0.16),
+      minDuration: shape.minimum, tail: shape.tail, envelope: shape.envelope, cancelled: false,
     };
     this.slots[index] = voice;
     this.controls.write(index, {
       frequency: 440 * 2 ** ((event.note - 69) / 12),
       level: event.velocity / DEFAULT_VELOCITY,
-      harp: Number(harp), fast: Number(fast), stamp: this.stamp, gate: 1, cut: 0,
-      ...shape?.parameters,
+      harp: Number(harp), stamp: this.stamp, gate: 1, cut: 0,
+      ...shape.parameters,
     }, startedAt);
     return voice;
   }
 
   private release(voice: Voice, requested: number): void {
-    const minDuration = Math.max(voice.minDuration, this.controls.blockDuration);
+    const block = this.controls.blockDuration;
+    // ScriptProcessor applies both edges on block boundaries. Round the
+    // minimum up so the actual gate never skips the end of Decay.
+    const minDuration = block > 0 ? Math.max(1, Math.ceil(voice.minDuration / block)) * block : voice.minDuration;
     voice.releaseAt = Math.max(requested, voice.startedAt + minDuration);
-    const tailEnd = voice.releaseAt + voice.tail;
-    voice.freeAt = tailEnd + FADE_SECONDS + this.controls.blockDuration;
+    const tailEnd = voice.releaseAt + voice.tail + block;
+    voice.freeAt = tailEnd + FADE_SECONDS + block;
     this.controls.write(voice.index, { gate: 0 }, voice.releaseAt);
     this.controls.write(voice.index, { cut: 1 }, tailEnd);
   }
@@ -110,6 +107,7 @@ export class FaustVoiceBank {
 
   private cancel(voice: Voice, at: number): void {
     if (this.slots[voice.index] !== voice) return;
+    voice.cancelled = true;
     this.slots[voice.index] = undefined;
     const block = this.controls.blockDuration;
     if (voice.startedAt <= at + block && voice.freeAt > at) {

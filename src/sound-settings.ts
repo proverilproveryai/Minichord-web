@@ -1,82 +1,169 @@
-import type { Synth } from './audio.ts';
-import { EFFECTS } from './effects.ts';
+import { DEFAULT_OUTPUT_LEVEL, DEFAULT_WINDOW_VOLUME, type Synth } from './audio.ts';
+import { filterSetting, FX_DEFAULTS, INSERT_SLOTS, type InsertSlot } from './effects.ts';
+import { INSERT_DEFAULTS, INSERT_EFFECTS, type InsertEffect, type InsertSettings } from './insert-effects.ts';
 import { PLAYING_WINDOWS } from './instrument.ts';
-import { PerformanceKnobs, percent } from './performance-knobs.ts';
-import { SYNTH_SLOTS } from './synth-patch.ts';
-import { mountSynthEditor } from './synth-ui.ts';
+import { createKnob, renderKnobs } from './module-knobs.ts';
+import { SYNTH_SLOTS, type SynthSlot } from './synth-patch.ts';
+import { mountSynthEditor, percent } from './synth-ui.ts';
 
-const element = (id: string) => document.getElementById(id)!;
-const activeChoice = (group: HTMLElement) =>
-  group.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.dataset.value;
-
-function bindSegments(group: HTMLElement, onChange: () => void): void {
-  const choices = group.querySelectorAll('button');
-  for (const choice of choices) {
-    choice.addEventListener('click', () => {
-      for (const button of choices) button.setAttribute('aria-pressed', String(button === choice));
-      onChange();
-    });
-  }
-}
+const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export function mountSoundSettings(synth: Synth, refreshArpSound: () => void): void {
-  const knobs = new PerformanceKnobs(element('performance-knobs'));
-  const synthMode = element('synth-mode');
-  const windowTargets = { upper: element('upper-synth'), lower: element('lower-synth') };
-  const editor = element('synth-edit-slot');
-
-  function applyRoutes(): void {
-    const split = activeChoice(synthMode) === 'two';
-    for (const window of PLAYING_WINDOWS) {
-      windowTargets[window].hidden = !split;
-      const target = split && activeChoice(windowTargets[window]) === 'B' ? 'B' : 'A';
-      if (synth.setRoute(window, target) && window === 'lower') refreshArpSound();
-    }
-  }
-
-  for (const group of [synthMode, windowTargets.upper, windowTargets.lower]) bindSegments(group, applyRoutes);
-  bindSegments(editor, () => {
-    for (const slot of SYNTH_SLOTS) element('synth-' + slot + '-settings').hidden = activeChoice(editor) !== slot;
-  });
-
   for (const window of PLAYING_WINDOWS) {
-    knobs.add(element(window + '-volume'), {
-      id: window + '.level', label: 'Громкость', name: window === 'upper' ? 'Верхнее окно' : 'Нижнее окно',
-      min: 0, max: 100, format: percent,
-      read: () => synth.getVolume(window) * 100, write: value => synth.setVolume(window, value / 100),
+    const target = element<HTMLSelectElement>(window + '-synth');
+    target.value = synth.getRoute(window);
+    target.addEventListener('change', () => {
+      if (synth.setRoute(window, target.value as SynthSlot) && window === 'lower') refreshArpSound();
     });
+    const control = createKnob(
+      { label: 'Громкость', reset: Math.round(DEFAULT_WINDOW_VOLUME[window] * 100), min: 0, max: 100, format: percent }, Math.round(synth.getVolume(window) * 100),
+      value => synth.setVolume(window, value / 100),
+    );
+    element(window + '-volume').append(control.element);
   }
   for (const slot of SYNTH_SLOTS) {
-    knobs.add(element('synth-' + slot + '-volume'), {
-      id: slot + '.level', label: 'Уровень выхода', name: 'Уровень ' + slot,
-      min: 0, max: 100, format: percent,
-      read: () => synth.getOutputLevel(slot) * 100, write: value => synth.setOutputLevel(slot, value / 100),
-    });
-    mountSynthEditor(element('synth-' + slot + '-editor'), synth, slot, knobs, () => {
+    mountSynthEditor(element('synth-' + slot + '-editor'), synth, slot, () => {
       if (synth.getRoute('lower') === slot) refreshArpSound();
     });
+    const control = createKnob(
+      { label: 'Выход ' + slot, reset: DEFAULT_OUTPUT_LEVEL * 100, min: 0, max: 100, format: percent }, Math.round(synth.getOutputLevel(slot) * 100),
+      value => synth.setOutputLevel(slot, value / 100),
+    );
+    element('synth-output-knobs').append(control.element);
   }
-  for (const effect of EFFECTS) {
-    for (const slot of SYNTH_SLOTS) {
-      knobs.add(element(effect + '-knobs'), {
-        id: effect + '.' + slot, label: 'Посылка ' + slot,
-        name: (effect === 'delay' ? 'Delay' : 'Reverb') + ' ' + slot,
-        min: 0, max: 100, format: percent,
-        read: () => synth.effects.getLevel(effect, slot) * 100,
-        write: value => synth.effects.setLevel(effect, slot, value / 100),
-      });
+  mountEffects(synth);
+}
+
+function mountEffects(synth: Synth): void {
+  let slot: SynthSlot = 'A';
+  const sections = ['filter', ...INSERT_SLOTS, 'ambience'] as const;
+  const tabs = sections.map(section => element<HTMLButtonElement>('tab-fx-' + section));
+  const panels = sections.map(section => element('fx-' + section));
+  const channel = element<HTMLSelectElement>('fx-channel');
+  const filter = createKnob({
+    label: 'LPF / HPF', reset: FX_DEFAULTS.filter, min: -100, max: 100,
+    format(value) {
+      const { frequency, type } = filterSetting(value);
+      if (type === 'bypass') return 'Обход';
+      return (type === 'lowpass' ? 'LPF ' : 'HPF ') + frequency + ' Гц';
+    },
+  }, synth.effects.settings[slot].filter, value => {
+    synth.effects.settings[slot].filter = value;
+    synth.effects.update(slot, 'filter');
+  });
+  element('fx-filter-knobs').append(filter.element);
+  const division = element<HTMLSelectElement>('delay-division');
+  division.addEventListener('change', () => {
+    synth.effects.settings[slot].delay.division = Number(division.value);
+    synth.effects.update(slot, 'delay');
+  });
+
+  const cancels = new Map<string, () => void>();
+  const choices = new Map<InsertSlot, HTMLSelectElement>();
+
+  function updateInsertStatus(section: InsertSlot): void {
+    const status = synth.effects.insertStatus(slot, section);
+    const message = element('fx-' + section + '-status');
+    message.hidden = status === 'ready';
+    message.textContent = status === 'loading' ? 'Загрузка Shimmer…'
+      : status === 'error' ? 'Не удалось загрузить Shimmer. Перевыберите эффект, чтобы повторить.' : '';
+  }
+
+  function syncInsert(section: InsertSlot): void {
+    const settings = synth.effects.settings[slot].inserts[section];
+    const host = element('fx-' + section + '-knobs');
+    choices.get(section)!.value = settings.type;
+    cancels.get(section)?.();
+    host.hidden = settings.type === 'bypass';
+    if (host.hidden) host.replaceChildren();
+    else {
+      const current = slot;
+      cancels.set(section, mountInsertKnobs(host, settings, () => synth.effects.update(current, section)));
     }
+    updateInsertStatus(section);
   }
-  const division = document.querySelector<HTMLSelectElement>('#delay-division')!;
-  division.addEventListener('change', () => synth.effects.setDivision(Number(division.value)));
-  knobs.add(element('delay-knobs'), {
-    id: 'delay.feedback', label: 'Feedback', min: 0, max: 75, format: percent,
-    read: () => synth.effects.getFeedback() * 100, write: value => synth.effects.setFeedback(value / 100),
+
+  for (const insert of INSERT_SLOTS) {
+    const choice = element<HTMLSelectElement>('fx-' + insert + '-type');
+    for (const [type, name] of Object.entries(INSERT_EFFECTS)) choice.add(new Option(name, type));
+    choices.set(insert, choice);
+    choice.addEventListener('change', () => {
+      synth.effects.settings[slot].inserts[insert].type = choice.value as InsertEffect;
+      synth.effects.update(slot, insert);
+      syncInsert(insert);
+    });
+  }
+  synth.effects.onInsertStatus = (changed, insert) => {
+    if (slot === changed) updateInsertStatus(insert);
+  };
+
+  function showChannel(): void {
+    filter.cancelDrag();
+    const settings = synth.effects.settings[slot];
+    filter.setValue(settings.filter);
+    for (const insert of INSERT_SLOTS) syncInsert(insert);
+    division.value = String(settings.delay.division);
+    cancels.get('delay')?.();
+    cancels.get('reverb')?.();
+    const current = slot;
+    cancels.set('delay', renderKnobs(element('delay-knobs'), settings.delay, [
+      { key: 'feedback', label: 'Feedback', reset: FX_DEFAULTS.delay.feedback, min: 0, max: 75, format: percent },
+      { key: 'mix', label: 'Mix', reset: FX_DEFAULTS.delay.mix, min: 0, max: 100, format: percent },
+    ], () => synth.effects.update(current, 'delay')));
+    cancels.set('reverb', renderKnobs(element('reverb-knobs'), settings.reverb, [
+      { key: 'tail', label: 'Затухание', reset: FX_DEFAULTS.reverb.tail, min: 0.5, max: 6, step: 0.1, format: value => value.toFixed(1) + ' с' },
+      { key: 'level', label: 'Уровень', reset: FX_DEFAULTS.reverb.level, min: 0, max: 100, format: percent },
+    ], () => synth.effects.update(current, 'reverb')));
+  }
+
+  function showSection(index: number, focus = false): void {
+    tabs.forEach((tab, position) => {
+      const active = position === index;
+      tab.tabIndex = active ? 0 : -1;
+      tab.setAttribute('aria-selected', String(active));
+      panels[position].hidden = !active;
+    });
+    if (focus) tabs[index].focus();
+  }
+
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => showSection(index));
+    tab.addEventListener('keydown', event => {
+      const last = tabs.length - 1;
+      const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
+        : event.key === 'ArrowLeft' ? (index + last) % tabs.length
+        : event.key === 'Home' ? 0 : event.key === 'End' ? last : undefined;
+      if (next === undefined) return;
+      event.preventDefault();
+      showSection(next, true);
+    });
   });
-  knobs.add(element('reverb-knobs'), {
-    id: 'reverb.tail', label: 'Хвост реверберации', min: 0.5, max: 6, step: 0.1, format: value => value.toFixed(1) + ' с',
-    read: () => synth.effects.getTail(), write: value => synth.effects.setTail(value),
+
+  channel.addEventListener('change', () => {
+    slot = channel.value as SynthSlot;
+    showChannel();
   });
-  knobs.render();
-  applyRoutes();
+  showChannel();
+}
+
+function mountInsertKnobs(host: HTMLElement, settings: InsertSettings, update: () => void): () => void {
+  if (settings.type === 'chorus') {
+    return renderKnobs(host, settings.chorus, [
+      { key: 'rate', label: 'Rate', reset: INSERT_DEFAULTS.chorus.rate, min: 0.1, max: 5, step: 0.1, format: value => value.toFixed(1) + ' Гц' },
+      { key: 'depth', label: 'Depth', reset: INSERT_DEFAULTS.chorus.depth, min: 0, max: 100, format: percent },
+      { key: 'mix', label: 'Mix', reset: INSERT_DEFAULTS.chorus.mix, min: 0, max: 100, format: percent },
+    ], update);
+  }
+  if (settings.type === 'shimmer') {
+    return renderKnobs(host, settings.shimmer, [
+      { key: 'feedback', label: 'Feedback', reset: INSERT_DEFAULTS.shimmer.feedback, min: 0, max: 100, format: percent },
+      { key: 'level', label: 'Уровень', reset: INSERT_DEFAULTS.shimmer.level, min: 0, max: 100, format: percent },
+    ], update);
+  }
+  if (settings.type === 'bypass') return () => {};
+  const defaults = INSERT_DEFAULTS[settings.type];
+  return renderKnobs(host, settings[settings.type], [
+    { key: 'drive', label: 'Drive', reset: defaults.drive, min: 0, max: 100, format: percent },
+    { key: 'mix', label: 'Mix', reset: defaults.mix, min: 0, max: 100, format: percent },
+  ], update);
 }

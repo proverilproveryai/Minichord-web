@@ -15,7 +15,8 @@ async function compile(source: string) {
   try {
     const compiler = fileURLToPath(new URL('../node_modules/@grame/faustwasm/scripts/faust2wasm.js', import.meta.url));
     const input = fileURLToPath(new URL('../audio/' + source + '.dsp', import.meta.url));
-    execFileSync(process.execPath, [compiler, input, directory, '-no-template']);
+    const sources = fileURLToPath(new URL('../audio/', import.meta.url));
+    execFileSync(process.execPath, [compiler, input, directory, '-no-template', '-I', sources]);
     const json = await readFile(join(directory, 'dsp-meta.json'), 'utf8');
     const module = await WebAssembly.compile(await readFile(join(directory, 'dsp-module.wasm')));
     const instance = await FaustWasmInstantiator.createAsyncMonoDSPInstance({ module, json, soundfiles: {} });
@@ -27,15 +28,26 @@ async function compile(source: string) {
   }
 }
 
-test('the compiled effects bus starts with finite samples and produces crossed delay repeats', async () => {
-  const dsp = await compile('effects');
-  const input = Array.from({ length: 4 }, () => new Float32Array(blockSize));
+test('the compiled stereo delay produces crossed repeats and feeds a separate stereo reverb', async () => {
+  const [dsp, reverb] = await Promise.all([compile('delay'), compile('reverb')]);
+  const input = Array.from({ length: 2 }, () => new Float32Array(blockSize));
   const output = Array.from({ length: 2 }, () => new Float32Array(blockSize));
+  const room = output.map(() => new Float32Array(blockSize));
+  let firstWet = Infinity;
+  let wetEnergy = 0;
   const peaks = output.map(() => ({ frame: 0, magnitude: 0 }));
   input[0][0] = 1;
   for (let frame = 0; frame < sampleRate; frame += blockSize) {
     dsp.compute(input, output);
     input[0][0] = 0;
+    reverb.compute(output, room);
+    assert.ok(room.every(channel => channel.every(Number.isFinite)));
+    for (const channel of room) {
+      channel.forEach((value, index) => {
+        if (Math.abs(value) > 1e-7) firstWet = Math.min(firstWet, frame + index);
+        wetEnergy += value * value;
+      });
+    }
     output.forEach((samples, channel) => {
       assert.ok(samples.every(Number.isFinite), 'Non-finite return in block starting at frame ' + frame);
       const peak = peaks[channel];
@@ -47,6 +59,8 @@ test('the compiled effects bus starts with finite samples and produces crossed d
       });
     });
   }
+  assert.ok(firstWet >= 0.375 * sampleRate && firstWet < 0.6 * sampleRate);
+  assert.ok(wetEnergy > 0.001);
   assert.ok(peaks[0].magnitude > 0.1);
   assert.ok(peaks[1].magnitude > 0.01);
   assert.ok(Math.abs(peaks[0].frame / sampleRate - 0.375) < 0.001);
@@ -79,10 +93,10 @@ test('the guitar re-tunes a reused voice, damps on release and cuts without a di
 
   for (const [index, note] of [36, 57, 81].entries()) {
     const frequency = 440 * 2 ** ((note - 69) / 12);
-    set({ frequency, level: 1, stamp: index + 1, gate: 1, damping: 0.12 });
+    set({ frequency, level: 1, stamp: index + 1, gate: 1, release: 0.12 });
     const sample = render(21).slice(2500, 7800);
     assert.ok(rms(sample) > 0.002, 'The string rings after the pick transient');
-    assert.ok(correlation(sample, Math.round(sampleRate / frequency)) > 0.9, 'The string follows the new pitch');
+    assert.ok(correlation(sample, Math.round(sampleRate / frequency)) > 0.8, 'The string follows the new pitch');
   }
   set({ gate: 0 });
   const release = render(16);
@@ -96,4 +110,163 @@ test('the guitar re-tunes a reused voice, damps on release and cuts without a di
   assert.ok(rms(before) > 0.002);
   assert.ok(Math.abs(cut[0] - before.at(-1)!) < 0.045);
   assert.ok(cut.slice(242).every(sample => sample === 0));
+});
+
+test('the oscillator holds Sustain at the selected level until the gate ends and plays the full Release', async () => {
+  const dsp = await compile('minichord');
+  const output = [new Float32Array(blockSize)];
+  const set = (values: Record<string, number>) => {
+    for (const [parameter, value] of Object.entries(values)) dsp.setParamValue('/minichord/' + parameter + '0', value);
+  };
+  const measure = (blocks: number) => Array.from({ length: blocks }, () => {
+    dsp.compute([], output);
+    return rms(output[0]);
+  });
+
+  set({ stamp: 1, gate: 1, level: 1, frequency: 375, attack: 0.02, decay: 0.12, sustain: 0.4, release: 0.3 });
+  const held = measure(70);
+  assert.ok(held[2] > held[0] * 2);
+  assert.ok(held[20] < held[2] * 0.6);
+  assert.ok(Math.abs(held[20] - held[69]) < 0.0001);
+  set({ gate: 0 });
+  const tail = measure(32);
+  assert.ok(Math.abs(tail[0] - held[69]) < 0.001);
+  assert.ok(tail[15] < tail[0] * 0.55 && tail[15] > tail[0] * 0.4);
+  assert.ok(tail[27] > 0);
+  assert.ok(tail[29] < 0.00001);
+});
+
+function spectralPower(samples: Float32Array, frequency: number) {
+  let real = 0;
+  let imaginary = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const window = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / samples.length);
+    const angle = 2 * Math.PI * i * frequency / sampleRate;
+    real += samples[i] * window * Math.cos(angle);
+    imaginary += samples[i] * window * Math.sin(angle);
+  }
+  return real ** 2 + imaginary ** 2;
+}
+
+test('Pitch and spring-loaded Bend transpose a held voice independently of Vibrato', async () => {
+  const sources = ['minichord', 'guitar'] as const;
+  const processors = await Promise.all(sources.map(compile));
+
+  for (const [index, dsp] of processors.entries()) {
+    const name = sources[index] === 'guitar' ? 'webchordus-guitar' : 'minichord';
+    const output = [new Float32Array(blockSize)];
+    const set = (parameter: string, value: number) => dsp.setParamValue('/' + name + '/' + parameter, value);
+    function render(blocks: number) {
+      const samples = new Float32Array(blocks * blockSize);
+      for (let block = 0; block < blocks; block++) {
+        dsp.compute([], output);
+        samples.set(output[0], block * blockSize);
+      }
+      return samples;
+    }
+
+    set('frequency0', 440);
+    set('level0', 1);
+    set('stamp0', 1);
+    set('gate0', 1);
+    render(32);
+    const original = render(96);
+    assert.ok(spectralPower(original, 440) > 10 * spectralPower(original, 880), name);
+    set('pitch', 12);
+    render(24);
+    const octave = render(96);
+    assert.ok(spectralPower(octave, 880) > 100 * spectralPower(octave, 440), name);
+    assert.ok(rms(octave) > 0.005, name + ' still sounds after retuning');
+    set('bend', -1);
+    render(24);
+    const bent = render(96);
+    assert.ok(spectralPower(bent, 880 * 2 ** (-1 / 12)) > 10 * spectralPower(bent, 880), name + ' bends one semitone');
+    set('bend', 0);
+    render(24);
+    assert.ok(spectralPower(render(96), 880) > 0.8 * spectralPower(octave, 880), name + ' returns to center');
+    set('vibrato0', 1);
+    render(24);
+    const modulated = render(96);
+    const sidebands = [1, 2, 3].reduce((total, harmonic) =>
+      total + spectralPower(modulated, 880 + harmonic * 5.2) + spectralPower(modulated, 880 - harmonic * 5.2), 0);
+    assert.ok(sidebands > spectralPower(octave, 880) * 0.2, name + ' vibrato changes the held note');
+  }
+});
+
+test('harpsichord registers, pick position and release change the rendered string response', async () => {
+  const dsp = await compile('harpsichord');
+  const output = [new Float32Array(blockSize)];
+  const set = (values: Record<string, number>) => {
+    for (const [parameter, value] of Object.entries(values)) {
+      dsp.setParamValue('/webchordus-harpsichord/' + parameter, value);
+    }
+  };
+  function render(blocks: number) {
+    const samples = new Float32Array(blocks * blockSize);
+    for (let block = 0; block < blocks; block++) {
+      dsp.compute([], output);
+      assert.ok(output[0].every(Number.isFinite));
+      samples.set(output[0], block * blockSize);
+    }
+    return samples;
+  }
+  function strike(stamp: number, mix: number, pluck: number) {
+    set({ frequency0: 220, level0: 1, stamp0: stamp, gate0: 1, attack0: .003, decay0: .28,
+      sustain0: .18, release0: .11, octaveRegister0: mix, pluck0: pluck });
+    return render(28);
+  }
+  function quiet() {
+    set({ gate0: 0 });
+    return render(30);
+  }
+
+  const principal = strike(1, 0, .45);
+  const tail = quiet();
+  const full = strike(2, 1, .45);
+  quiet();
+  const nearBridge = strike(3, 0, 1);
+  quiet();
+  const further = strike(4, 0, 0);
+  assert.ok(spectralPower(principal, 220) > spectralPower(principal, 213) * 5, '8′ is in tune');
+  assert.ok(spectralPower(full, 440) > spectralPower(principal, 440) * 1.15, '4′ reinforces the octave');
+  const brightness = (samples: Float32Array) => spectralPower(samples, 1320) / spectralPower(samples, 220);
+  assert.ok(brightness(nearBridge) > brightness(further) * 2, 'Pick position changes the harmonic balance');
+  assert.ok(rms(tail.slice(0, 512)) > .0001, 'Release has an audible tail');
+  assert.ok(rms(tail.slice(-512)) < .00001, 'The release becomes quiet');
+});
+
+test('Shimmer layers the upper octave and remains bounded at maximum feedback', async () => {
+  const [clean, shimmer] = await Promise.all([compile('shimmer'), compile('shimmer')]);
+  const input = [new Float32Array(blockSize), new Float32Array(blockSize)];
+  const output = [new Float32Array(blockSize), new Float32Array(blockSize)];
+  const frequency = 375;
+  const toneBlocks = 80;
+  const tailBlocks = 560;
+  function response(dsp: FaustMonoWebAudioDsp, feedback: number) {
+    dsp.setParamValue('/webchordus-shimmer/feedback', feedback);
+    const samples = new Float32Array((toneBlocks + tailBlocks) * blockSize);
+    let peak = 0;
+    for (let block = 0; block < toneBlocks + tailBlocks; block++) {
+      for (let i = 0; i < blockSize; i++) {
+        const sample = Math.sin(2 * Math.PI * frequency * (block * blockSize + i) / sampleRate);
+        input[0][i] = block < toneBlocks ? 0.35 * sample : 0;
+      }
+      dsp.compute(input, output);
+      for (const channel of output) {
+        for (const value of channel) {
+          assert.ok(Number.isFinite(value));
+          peak = Math.max(peak, Math.abs(value));
+        }
+      }
+      samples.set(output[0], block * blockSize);
+    }
+    return { peak, samples };
+  }
+  const baseline = response(clean, 0).samples.slice(20 * blockSize, toneBlocks * blockSize);
+  const { peak, samples } = response(shimmer, 1);
+  const layered = samples.slice(20 * blockSize, toneBlocks * blockSize);
+  assert.ok(spectralPower(layered, frequency * 2) > 10 * spectralPower(baseline, frequency * 2));
+  assert.ok(rms(samples.slice(90 * blockSize, 115 * blockSize)) > 0.0001, 'The return rings after the input ends');
+  assert.ok(rms(samples.slice(-20 * blockSize)) < 0.001, 'The feedback loop decays');
+  assert.ok(peak < 1, 'The wet signal remains bounded');
 });

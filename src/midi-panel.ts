@@ -6,7 +6,6 @@ import type { LiveSessionChanged } from './live-session.ts';
 import { setupMidiRouting } from './midi-routing.ts';
 import type { TransportSource } from './transport.ts';
 import { setupInternalTransport } from './internal-clock-ui.ts';
-import { mountLiveLinkForm } from './live-link-ui.ts';
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const selected = <P extends MIDIPort>(ports: ReadonlyMap<string, P> | undefined, id: string) => {
@@ -26,12 +25,10 @@ export function setupMidiPanel(
     return setupLiveNetwork(silence, transportChanged, sessionChanged);
   }
   const transport = setupInternalTransport(transportChanged);
-  get('live-help').hidden = false;
-  mountLiveLinkForm(get('alternate-live-link'));
   const routes = get('midi-routes');
   const lowerRoute = get('midi-lower-route');
   const primaryLabel = get('midi-primary-label');
-  const clockInput = get('clock-input');
+  const clockSettings = get('midi-clock-settings');
   const clockPort = get<HTMLSelectElement>('clock-port');
   const clockMonitor = get('clock-monitor');
   const clockState = get('clock-state');
@@ -125,8 +122,8 @@ export function setupMidiPanel(
   }
   clockPort.addEventListener('change', () => selectInput(clockPort.value));
 
-  if (typeof navigator.requestMIDIAccess !== 'function') {
-    button.hidden = true;
+  button.hidden = typeof navigator.requestMIDIAccess !== 'function';
+  if (button.hidden) {
     status.textContent = 'В этом браузере доступна игра со встроенным звуком.';
   }
 
@@ -135,7 +132,7 @@ export function setupMidiPanel(
     try {
       access = await navigator.requestMIDIAccess();
       access.addEventListener('statechange', () => updatePorts());
-      routes.hidden = clockInput.hidden = false;
+      routes.hidden = clockSettings.hidden = false;
       setupMidiRouting(value => {
         shared = value;
         applyRoutes();

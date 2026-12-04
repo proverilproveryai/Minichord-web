@@ -90,12 +90,12 @@ export function devicePatch(receiverCode) {
   obj('song-path', 'live.path live_set');
   obj('song', 'live.object');
   obj('poll', 'qmetro 100');
-  box('read', 'message', 'get tempo, get is_playing, get current_song_time');
-  obj('live-fields', 'route current_song_time tempo is_playing');
+  box('read', 'message', 'get tempo, get is_playing, get loop, get loop_start, get loop_length, get current_song_time');
+  obj('live-fields', 'route current_song_time tempo is_playing loop loop_start loop_length');
   obj('poll-order', 't b b');
   obj('live-meter', 'transport');
   obj('signature', 'unpack 0 0');
-  obj('transport', 'pack 0. 120. 0 0 0 0 0. 0.');
+  obj('transport', 'pack 0. 120. 0 0 0 0 0. 0. 0 0. 0.');
   obj('send-transport', 'prepend transport');
 
   wire('start', 'start-command');
@@ -169,6 +169,9 @@ export function devicePatch(receiverCode) {
   wire('live-meter', 'transport', { outlet: 1, inlet: 5 });
   wire('live-meter', 'transport', { outlet: 2, inlet: 6 });
   wire('live-meter', 'transport', { outlet: 3, inlet: 7 });
+  wire('live-fields', 'transport', { outlet: 3, inlet: 8 });
+  wire('live-fields', 'transport', { outlet: 4, inlet: 9 });
+  wire('live-fields', 'transport', { outlet: 5, inlet: 10 });
   wire('transport', 'send-transport');
   wire('send-transport', 'node');
 

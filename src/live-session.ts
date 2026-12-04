@@ -11,9 +11,9 @@ type SessionState = keyof typeof labels;
 export type LiveSessionChanged = (state: SessionState, label: string) => void;
 
 export function setupLiveSession(openSocket: () => void, sessionChanged: LiveSessionChanged) {
-  const button = document.querySelector<HTMLButtonElement>('#midi-enable')!;
+  const button = document.querySelector<HTMLButtonElement>('#live-pair')!;
   const indicator = document.querySelector<HTMLElement>('#live-session')!;
-  const details = document.querySelector<HTMLElement>('#midi-status')!;
+  const details = document.querySelector<HTMLElement>('#live-pair-status')!;
   let ticket: string | undefined;
   let timer: number | undefined;
   let request: AbortController | undefined;

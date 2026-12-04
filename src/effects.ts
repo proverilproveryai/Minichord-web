@@ -1,110 +1,191 @@
-import { createFaustEffects } from './faust-audio.ts';
+import { loadFaustEffect } from './faust-audio.ts';
+import { createTailLimiter, effectGains, type MixMode } from './effect-mix.ts';
+import { createInsertSettings, createInsertStage, type CreateShimmerNode } from './insert-effects.ts';
 import { SYNTH_SLOTS, type SynthSlot } from './synth-patch.ts';
 
-export const EFFECTS = ['delay', 'reverb'] as const;
-export type Effect = (typeof EFFECTS)[number];
-const returnLevel = 0.6;
+export const INSERT_SLOTS = ['FX1', 'FX2', 'FX3'] as const;
+export type InsertSlot = (typeof INSERT_SLOTS)[number];
+export const FX_DEFAULTS = {
+  filter: 0,
+  delay: { mix: 0, division: 0.75, feedback: 35 },
+  reverb: { level: 0, tail: 1.8 },
+};
+const createSettings = () => ({
+  filter: FX_DEFAULTS.filter,
+  inserts: { FX1: createInsertSettings(), FX2: createInsertSettings(), FX3: createInsertSettings() },
+  delay: { ...FX_DEFAULTS.delay },
+  reverb: { ...FX_DEFAULTS.reverb },
+});
+type Settings = ReturnType<typeof createSettings>;
+type EffectFactory = Awaited<ReturnType<typeof loadFaustEffect>>;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 export const delaySeconds = (division: number, bpm: number) => clamp(60 * division / bpm, 0.005, 3);
 
-export class EffectsBus {
-  private tempo = 120;
-  private division = 0.75;
-  private feedback = 0.35;
-  private tail = 1.8;
-  private readonly levels = { delay: { A: 0, B: 0 }, reverb: { A: 0, B: 0 } };
-  private graph?: {
-    context: AudioContext;
-    node: Awaited<ReturnType<typeof createFaustEffects>>;
-    sends: Record<Effect, Record<SynthSlot, GainNode>>;
-    started: boolean;
-  };
+export function filterSetting(value: number) {
+  if (value === 0) return { type: 'bypass', frequency: 0 } as const;
+  return value < 0
+    ? { type: 'lowpass', frequency: Math.round(16000 * (200 / 16000) ** (-value / 100)) } as const
+    : { type: 'highpass', frequency: Math.round(25 * (4000 / 25) ** (value / 100)) } as const;
+}
 
-  setLevel(effect: Effect, slot: SynthSlot, level: number): void {
-    this.levels[effect][slot] = clamp(level, 0, 1);
-    const graph = this.graph;
-    if (!graph) return;
-    if (level > 0) this.start();
-    graph.sends[effect][slot].gain.setTargetAtTime(this.levels[effect][slot], graph.context.currentTime, 0.015);
+function createFilter(context: AudioContext, input: AudioNode) {
+  const output = context.createGain();
+  const dry = context.createGain();
+  input.connect(dry).connect(output);
+  function branch(type: BiquadFilterType) {
+    const node = context.createBiquadFilter();
+    const mix = context.createGain();
+    node.type = type;
+    node.Q.value = -3;
+    mix.gain.value = 0;
+    input.connect(node).connect(mix).connect(output);
+    return { node, mix };
+  }
+  const filters = { lowpass: branch('lowpass'), highpass: branch('highpass') };
+  let previous: ReturnType<typeof filterSetting>['type'] = 'bypass';
+  return {
+    output,
+    update(value: number) {
+      const { type, frequency } = filterSetting(value);
+      const now = context.currentTime;
+      if (type !== 'bypass') {
+        const cutoff = Math.min(frequency, context.sampleRate * 0.45);
+        const param = filters[type].node.frequency;
+        if (type === previous) param.setTargetAtTime(cutoff, now, 0.015);
+        else param.setValueAtTime(cutoff, now);
+      }
+      if (type !== previous) {
+        dry.gain.setTargetAtTime(Number(type === 'bypass'), now, 0.015);
+        filters.lowpass.mix.gain.setTargetAtTime(Number(type === 'lowpass'), now, 0.015);
+        filters.highpass.mix.gain.setTargetAtTime(Number(type === 'highpass'), now, 0.015);
+        previous = type;
+      }
+    },
+  };
+}
+
+async function createAmbience(context: AudioContext, input: AudioNode, factory: EffectFactory, mode: MixMode) {
+  const output = context.createGain();
+  const dry = context.createGain();
+  const wet = context.createGain();
+  wet.gain.value = 0;
+  const node = await factory(context);
+  const stereo = context.createGain();
+  stereo.channelCount = 2;
+  stereo.channelCountMode = 'explicit';
+  stereo.connect(node);
+  input.connect(dry).connect(output);
+  input.connect(stereo);
+  wet.connect(output);
+  if (mode === 'additive') node.connect(createTailLimiter(context)).connect(wet);
+  else node.connect(wet);
+  let started = false;
+  return {
+    output,
+    setLevel(value: number) {
+      if (value > 0 && !started) {
+        node.start();
+        started = true;
+      }
+      const now = context.currentTime;
+      const gains = effectGains(mode, value);
+      wet.gain.setTargetAtTime(gains.wet, now, 0.015);
+      dry.gain.setTargetAtTime(gains.dry, now, 0.015);
+    },
+    setParam: (name: string, value: number) => node.setParamValue(name, value),
+  };
+}
+
+async function createChain(
+  context: AudioContext, input: AudioNode, output: AudioNode, delayFactory: EffectFactory, reverbFactory: EffectFactory,
+  createShimmerNode: CreateShimmerNode, onInsertStatus: (insert: InsertSlot) => void,
+) {
+  const filter = createFilter(context, input);
+  const FX1 = createInsertStage(context, filter.output, createShimmerNode, () => onInsertStatus('FX1'));
+  const FX2 = createInsertStage(context, FX1.output, createShimmerNode, () => onInsertStatus('FX2'));
+  const FX3 = createInsertStage(context, FX2.output, createShimmerNode, () => onInsertStatus('FX3'));
+  const delay = await createAmbience(context, FX3.output, delayFactory, 'crossfade');
+  const reverb = await createAmbience(context, delay.output, reverbFactory, 'additive');
+  reverb.output.connect(output);
+  return { filter, inserts: { FX1, FX2, FX3 }, delay, reverb };
+}
+
+export class EffectsBus {
+  readonly settings = { A: createSettings(), B: createSettings() };
+  onInsertStatus?: (slot: SynthSlot, insert: InsertSlot) => void;
+  private tempo = 120;
+  private shimmerFactory?: ReturnType<typeof loadFaustEffect>;
+  private chains: Partial<Record<SynthSlot, Awaited<ReturnType<typeof createChain>>>> = {};
+
+  async connect(context: AudioContext, slots: Record<SynthSlot, GainNode>, mix: AudioNode): Promise<void> {
+    const [delay, reverb] = await Promise.all([loadFaustEffect('delay'), loadFaustEffect('reverb')]);
+    // The generator registers its AudioWorklet processor on first use.
+    // Serialize creation so simultaneous Shimmer selections share registration.
+    let pending = Promise.resolve();
+    const createShimmerNode = () => {
+      const node = pending.then(async () => (await this.prepareShimmer())(context));
+      pending = node.then(() => {}, () => {});
+      return node;
+    };
+    for (const slot of SYNTH_SLOTS) {
+      this.chains[slot] = await createChain(context, slots[slot], mix, delay, reverb, createShimmerNode, insert => {
+        this.onInsertStatus?.(slot, insert);
+      });
+      for (const section of ['filter', ...INSERT_SLOTS, 'delay', 'reverb'] as const) this.update(slot, section);
+    }
   }
 
-  getLevel(effect: Effect, slot: SynthSlot): number {
-    return this.levels[effect][slot];
+  resetGraph(): void {
+    this.chains = {};
   }
 
   setTempo(bpm: number): void {
     if (!Number.isFinite(bpm) || bpm <= 0 || this.tempo === bpm) return;
     this.tempo = bpm;
-    this.write('delayTime', delaySeconds(this.division, this.tempo));
+    for (const slot of SYNTH_SLOTS) this.updateDelayTime(slot);
   }
 
-  setDivision(beats: number): void {
-    this.division = beats;
-    this.write('delayTime', delaySeconds(this.division, this.tempo));
+  insertStatus(slot: SynthSlot, insert: InsertSlot) {
+    return this.chains[slot]?.inserts[insert].status ?? 'ready';
   }
 
-  setFeedback(feedback: number): void {
-    this.feedback = clamp(feedback, 0, 0.75);
-    this.write('feedback', this.feedback);
-  }
-
-  getFeedback(): number { return this.feedback; }
-
-  setTail(seconds: number): void {
-    this.tail = clamp(seconds, 0.5, 6);
-    this.write('tail', this.tail);
-  }
-
-  getTail(): number { return this.tail; }
-
-  async connect(context: AudioContext, slots: Record<SynthSlot, GainNode>, mix: AudioNode): Promise<void> {
-    const node = await createFaustEffects(context);
-    const merger = context.createChannelMerger(4);
-    const sends = {
-      delay: { A: context.createGain(), B: context.createGain() },
-      reverb: { A: context.createGain(), B: context.createGain() },
-    };
-    EFFECTS.forEach((effect, index) => {
-      const stereo = context.createGain();
-      stereo.channelCount = 2;
-      stereo.channelCountMode = 'explicit';
-      const splitter = context.createChannelSplitter(2);
-      for (const slot of SYNTH_SLOTS) {
-        const send = sends[effect][slot];
-        send.gain.value = this.levels[effect][slot];
-        slots[slot].connect(send);
-        send.connect(stereo);
+  update(slot: SynthSlot, section: Exclude<keyof Settings, 'inserts'> | InsertSlot): void {
+    const chain = this.chains[slot];
+    const settings = this.settings[slot];
+    if (!chain) {
+      if (section in settings.inserts && settings.inserts[section as InsertSlot].type === 'shimmer') {
+        void this.prepareShimmer().catch(() => {});
       }
-      stereo.connect(splitter);
-      splitter.connect(merger, 0, index * 2);
-      splitter.connect(merger, 1, index * 2 + 1);
+      return;
+    }
+    switch (section) {
+      case 'filter':
+        chain.filter.update(settings.filter);
+        break;
+      case 'delay':
+        this.updateDelayTime(slot);
+        chain.delay.setParam('/webchordus-delay/feedback', settings.delay.feedback / 100);
+        chain.delay.setLevel(settings.delay.mix);
+        break;
+      case 'reverb':
+        chain.reverb.setParam('/webchordus-reverb/tail', settings.reverb.tail);
+        chain.reverb.setLevel(settings.reverb.level);
+        break;
+      default:
+        chain.inserts[section].update(settings.inserts[section]);
+    }
+  }
+
+  private prepareShimmer(): ReturnType<typeof loadFaustEffect> {
+    return this.shimmerFactory ??= loadFaustEffect('shimmer').catch(error => {
+      this.shimmerFactory = undefined;
+      throw error;
     });
-    const wet = context.createGain();
-    wet.gain.value = returnLevel;
-    merger.connect(node);
-    node.connect(wet);
-    wet.connect(mix);
-    this.graph = { context, node, sends, started: false };
-    node.stop();
-    this.write('delayTime', delaySeconds(this.division, this.tempo));
-    this.write('feedback', this.feedback);
-    this.write('tail', this.tail);
-    if (EFFECTS.some(effect => SYNTH_SLOTS.some(slot => this.levels[effect][slot] > 0))) this.start();
   }
 
-  resetGraph(): void {
-    this.graph = undefined;
-  }
-
-  private write(parameter: 'delayTime' | 'feedback' | 'tail', value: number): void {
-    this.graph?.node.setParamValue('/minichord-fx/' + parameter, value);
-  }
-
-  private start(): void {
-    const graph = this.graph;
-    if (!graph || graph.started) return;
-    graph.started = true;
-    graph.node.start();
+  private updateDelayTime(slot: SynthSlot): void {
+    const seconds = delaySeconds(this.settings[slot].delay.division, this.tempo);
+    this.chains[slot]?.delay.setParam('/webchordus-delay/delayTime', seconds);
   }
 }

@@ -1,28 +1,39 @@
 import { PLAYING_WINDOWS, type NoteEvent, type PlayingWindow } from './instrument.ts';
 
-import { connectFaust, loadVoiceFactory, type FaustVoiceControls } from './faust-audio.ts';
-import { FaustVoiceBank } from './faust-voices.ts';
+import { connectFaust, loadVoiceFactory, type FaustVoiceControls, type PerformanceParameter } from './faust-audio.ts';
+import { FaustVoiceBank, type VoiceEnvelope } from './faust-voices.ts';
 import { EffectsBus } from './effects.ts';
-import { SynthTone } from './synth-tone.ts';
+import { createGuitarAmp, SynthTone } from './synth-tone.ts';
 import { SYNTH_SLOTS, createPatch, voiceShape, type SynthModel, type SynthSlot } from './synth-patch.ts';
 
 type Banks = Record<PlayingWindow, FaustVoiceBank>;
-type GuitarGraph = { context: AudioContext; ready: Promise<Banks>; banks?: Banks };
+type WindowRoutes = Record<PlayingWindow, Record<SynthSlot, GainNode>>;
+const ADDITIONAL_MODELS = ['guitar', 'harpsichord'] as const;
+type AdditionalModel = (typeof ADDITIONAL_MODELS)[number];
+type VoiceGraph = { context: AudioContext; ready: Promise<Banks>; banks?: Banks };
 const voiceBanks = ([upper, lower]: FaustVoiceControls[]): Banks =>
   ({ upper: new FaustVoiceBank(upper), lower: new FaustVoiceBank(lower) });
+
+export const DEFAULT_WINDOW_VOLUME = { upper: 0.55, lower: 0.8 };
+export const DEFAULT_OUTPUT_LEVEL = 1;
 
 export class Synth {
   private context?: AudioContext;
   private mix?: DynamicsCompressorNode;
   private buses?: Record<PlayingWindow, GainNode>;
   private outputs?: Record<SynthSlot, GainNode>;
-  private sends?: Record<PlayingWindow, Record<SynthSlot, GainNode>>;
+  private sends?: WindowRoutes;
+  private guitarBuses?: Record<PlayingWindow, GainNode>;
+  private guitarSends?: WindowRoutes;
+  private guitarAmps?: Record<SynthSlot, ReturnType<typeof createGuitarAmp>>;
+  private readonly traces: Record<SynthSlot, VoiceEnvelope[]> = { A: [], B: [] };
   private voices?: Banks;
   private tones?: Record<SynthSlot, SynthTone>;
-  private guitarFactory?: ReturnType<typeof loadVoiceFactory>;
-  private guitarGraph?: GuitarGraph;
-  private readonly levels: Record<PlayingWindow, number> = { upper: 0.55, lower: 0.8 };
-  private readonly outputLevels: Record<SynthSlot, number> = { A: 1, B: 1 };
+  private readonly factories: Partial<Record<AdditionalModel, ReturnType<typeof loadVoiceFactory>>> = {};
+  private readonly graphs: Partial<Record<AdditionalModel, VoiceGraph>> = {};
+  private readonly levels: Record<PlayingWindow, number> = { ...DEFAULT_WINDOW_VOLUME };
+  private readonly outputLevels: Record<SynthSlot, number> = { A: DEFAULT_OUTPUT_LEVEL, B: DEFAULT_OUTPUT_LEVEL };
+  private readonly bends: Record<PlayingWindow, number> = { upper: 0, lower: 0 };
   private readonly routes: Record<PlayingWindow, SynthSlot> = { upper: 'A', lower: 'B' };
   readonly patches = { A: createPatch(), B: createPatch() };
   readonly effects = new EffectsBus();
@@ -49,18 +60,21 @@ export class Synth {
         if (banks.status === 'rejected') throw banks.reason;
         if (effects.status === 'rejected') throw effects.reason;
         if (context.state !== 'running') throw new Error('AudioContext interrupted during initialization');
-        if (SYNTH_SLOTS.some(slot => this.patches[slot].model === 'guitar')) {
-          await this.connectGuitar(context);
+        for (const model of ADDITIONAL_MODELS) {
+          if (!SYNTH_SLOTS.some(slot => this.patches[slot].model === model)) continue;
+          await this.connectModel(model, context);
           if (context.state !== 'running') throw new Error('AudioContext interrupted during initialization');
         }
         this.voices = voiceBanks(banks.value);
+        this.initializePerformance(this.voices);
       }
     } catch (error) {
       this.silence();
       this.context = undefined;
       this.voices = undefined;
       this.tones = undefined;
-      this.guitarGraph = undefined;
+      for (const model of ADDITIONAL_MODELS) delete this.graphs[model];
+      this.guitarBuses = this.guitarSends = this.guitarAmps = undefined;
       this.effects.resetGraph();
       void context.close().catch(() => {});
       throw error;
@@ -75,8 +89,10 @@ export class Synth {
 
   setVolume(window: PlayingWindow, volume: number): void {
     this.levels[window] = volume;
-    const bus = this.buses?.[window];
-    if (bus && this.context) bus.gain.setTargetAtTime(volume, this.context.currentTime, 0.015);
+    if (!this.context) return;
+    for (const bus of [this.buses?.[window], this.guitarBuses?.[window]]) {
+      bus?.gain.setTargetAtTime(volume, this.context.currentTime, 0.015);
+    }
   }
 
   getVolume(window: PlayingWindow): number {
@@ -94,16 +110,56 @@ export class Synth {
   }
 
   async selectModel(slot: SynthSlot, model: SynthModel): Promise<void> {
-    if (model === 'guitar') {
-      await this.prepareGuitar();
-      const context = this.context;
-      if (context) await this.connectGuitar(context);
+    if (model === 'guitar' || model === 'harpsichord') {
+      await this.prepareModel(model);
+      if (this.context) await this.connectModel(model, this.context);
     }
     this.patches[slot].model = model;
+    this.updateModulation(slot);
   }
 
-  updateTone(slot: SynthSlot): void {
-    this.tones?.[slot].update(this.patches[slot].tone);
+  updateModulation(slot: SynthSlot): void {
+    const patch = this.patches[slot];
+    const modulation = patch.modulation[patch.model];
+    this.tones?.[slot].update('chorus' in modulation ? modulation.chorus : 0);
+    this.guitarAmps?.[slot].setDrive(patch.modulation.guitar.drive);
+  }
+
+  setPitch(slot: SynthSlot, semitones: number): void {
+    this.patches[slot].pitch = semitones;
+    for (const window of PLAYING_WINDOWS) {
+      if (this.routes[window] === slot) this.setWindowPerformance(window, 'pitch', semitones);
+    }
+  }
+
+  setBend(window: PlayingWindow, amount: number): void {
+    this.bends[window] = amount;
+    this.setWindowPerformance(window, 'bend', amount);
+  }
+
+  private setWindowPerformance(window: PlayingWindow, parameter: PerformanceParameter, value: number): void {
+    for (const bank of this.windowBanks(window)) bank.setPerformance(parameter, value);
+  }
+
+  private initializePerformance(banks: Banks): void {
+    for (const window of PLAYING_WINDOWS) {
+      banks[window].setPerformance('bend', this.bends[window]);
+      banks[window].setPerformance('pitch', this.patches[this.routes[window]].pitch);
+    }
+  }
+
+  envelopeTrace(slot: SynthSlot) {
+    const now = this.context?.currentTime ?? 0;
+    const voice = this.traces[slot].reduce<VoiceEnvelope | undefined>((latest, candidate) =>
+      !candidate.cancelled && candidate.startedAt <= now && now < candidate.freeAt
+        && (!latest || candidate.startedAt >= latest.startedAt) ? candidate : latest, undefined);
+    return voice && { voice, now };
+  }
+
+  private trackEnvelope(slot: SynthSlot, voice: VoiceEnvelope, now: number): void {
+    const active = this.traces[slot].filter(trace => !trace.cancelled && trace.freeAt > now);
+    active.push(voice);
+    this.traces[slot] = active;
   }
 
   getRoute(window: PlayingWindow): SynthSlot {
@@ -113,11 +169,13 @@ export class Synth {
   setRoute(window: PlayingWindow, target: SynthSlot): boolean {
     if (this.routes[window] === target) return false;
     this.routes[window] = target;
-    const sends = this.sends?.[window];
-    if (sends && this.context) {
+    this.setWindowPerformance(window, 'pitch', this.patches[target].pitch);
+    if (this.context) {
       const now = this.context.currentTime;
-      sends.A.gain.setTargetAtTime(Number(target === 'A'), now, 0.015);
-      sends.B.gain.setTargetAtTime(Number(target === 'B'), now, 0.015);
+      for (const sends of [this.sends?.[window], this.guitarSends?.[window]]) {
+        sends?.A.gain.setTargetAtTime(Number(target === 'A'), now, 0.015);
+        sends?.B.gain.setTargetAtTime(Number(target === 'B'), now, 0.015);
+      }
     }
     return true;
   }
@@ -127,62 +185,86 @@ export class Synth {
     if (!this.voices || !context || !events.length) return;
     const now = context.currentTime;
     for (const event of events) {
-      const classic = this.voices[event.window];
-      const guitar = this.guitarGraph?.banks?.[event.window];
+      const banks = this.windowBanks(event.window);
       if (event.type === 'noteOff') {
-        classic.releaseHeld(event.voice, now);
-        guitar?.releaseHeld(event.voice, now);
+        for (const bank of banks) bank.releaseHeld(event.voice, now);
       } else if (context.state === 'running') {
-        const patch = this.patches[this.routes[event.window]];
-        if (patch.model === 'guitar' && guitar) {
-          classic.releaseHeld(event.voice, now);
-          guitar.attack(event, now, delay, voiceShape(patch, event, false));
-        } else {
-          guitar?.releaseHeld(event.voice, now);
-          classic.attack(event, now, delay, voiceShape(patch, event, false));
+        const slot = this.routes[event.window];
+        const patch = this.patches[slot];
+        const bank = this.bankFor(event.window, patch.model);
+        if (!bank) continue;
+        for (const previous of banks) {
+          if (previous !== bank) previous.releaseHeld(event.voice, now);
         }
+        const voice = bank.attack(event, now, delay, voiceShape(patch));
+        this.trackEnvelope(slot, voice, now);
       }
     }
   }
 
-  scheduleArpeggio(event: Extract<NoteEvent, { type: 'noteOn' }>, at: number, until: number): () => void {
+  scheduleNote(event: Extract<NoteEvent, { type: 'noteOn' }>, at: number, until: number): () => void {
     const context = this.context;
     if (!this.voices || !context || context.state !== 'running') return () => {};
     const now = context.currentTime;
     const onset = now + Math.max(0, at - performance.now()) / 1000;
-    const patch = this.patches[this.routes[event.window]];
-    const bank = patch.model === 'guitar' ? this.guitarGraph?.banks?.[event.window] : this.voices[event.window];
+    const slot = this.routes[event.window];
+    const patch = this.patches[slot];
+    const bank = this.bankFor(event.window, patch.model);
     if (!bank) return () => {};
-    const cancel = bank.schedule(event, now, onset, onset + (until - at) / 1000, voiceShape(patch, event, true));
+    const { voice, cancel } = bank.schedule(event, now, onset, onset + (until - at) / 1000, voiceShape(patch));
+    this.trackEnvelope(slot, voice, now);
     return () => cancel(context.currentTime);
   }
 
   silenceWindow(window: PlayingWindow): void {
     if (!this.context) return;
     const now = this.context.currentTime;
-    this.voices?.[window].silence(now);
-    this.guitarGraph?.banks?.[window].silence(now);
+    for (const bank of this.windowBanks(window)) bank.silence(now);
   }
 
   silence(): void {
     for (const window of PLAYING_WINDOWS) this.silenceWindow(window);
   }
 
-  private prepareGuitar(): ReturnType<typeof loadVoiceFactory> {
-    return this.guitarFactory ??= loadVoiceFactory('guitar').catch(error => {
-      this.guitarFactory = undefined;
+  private bankFor(window: PlayingWindow, model: SynthModel): FaustVoiceBank | undefined {
+    return model === 'guitar' || model === 'harpsichord' ? this.graphs[model]?.banks?.[window] : this.voices?.[window];
+  }
+
+  private windowBanks(window: PlayingWindow): FaustVoiceBank[] {
+    return [this.voices?.[window], ...ADDITIONAL_MODELS.map(model => this.graphs[model]?.banks?.[window])]
+      .filter(bank => bank !== undefined);
+  }
+
+  private prepareModel(model: AdditionalModel): ReturnType<typeof loadVoiceFactory> {
+    return this.factories[model] ??= loadVoiceFactory(model).catch(error => {
+      delete this.factories[model];
       throw error;
     });
   }
 
-  private connectGuitar(context: AudioContext): Promise<Banks> {
-    if (this.guitarGraph?.context === context) return this.guitarGraph.ready;
-    const outputs = [this.buses!.upper, this.buses!.lower];
-    const ready = this.prepareGuitar().then(connect => connect(context, outputs)).then(voiceBanks);
-    const graph: GuitarGraph = { context, ready };
-    this.guitarGraph = graph;
+  private connectModel(model: AdditionalModel, context: AudioContext): Promise<Banks> {
+    const existing = this.graphs[model];
+    if (existing?.context === context) return existing.ready;
+    const ready = this.prepareModel(model).then(async connect => {
+      const buses = model === 'guitar'
+        ? { upper: context.createGain(), lower: context.createGain() } : this.buses!;
+      const banks = voiceBanks(await connect(context, [buses.upper, buses.lower]));
+      if (model === 'guitar') {
+        const amps = {
+          A: createGuitarAmp(context, this.outputs!.A, this.patches.A.modulation.guitar.drive),
+          B: createGuitarAmp(context, this.outputs!.B, this.patches.B.modulation.guitar.drive),
+        };
+        this.guitarAmps = amps;
+        this.guitarBuses = buses;
+        this.guitarSends = this.connectWindows(context, buses, { A: amps.A.input, B: amps.B.input });
+      }
+      this.initializePerformance(banks);
+      return banks;
+    });
+    const graph: VoiceGraph = { context, ready };
+    this.graphs[model] = graph;
     void ready.then(banks => { graph.banks = banks; }, () => {
-      if (this.guitarGraph === graph) this.guitarGraph = undefined;
+      if (this.graphs[model] === graph) delete this.graphs[model];
     });
     return ready;
   }
@@ -205,13 +287,28 @@ export class Synth {
     const outputs = { A: context.createGain(), B: context.createGain() };
     for (const slot of SYNTH_SLOTS) {
       outputs[slot].gain.value = this.outputLevels[slot];
-      outputs[slot].connect(limiter);
     }
     const tones = {
-      A: new SynthTone(context, outputs.A, this.patches.A.tone),
-      B: new SynthTone(context, outputs.B, this.patches.B.tone),
+      A: new SynthTone(context, outputs.A),
+      B: new SynthTone(context, outputs.B),
     };
     const buses = { upper: context.createGain(), lower: context.createGain() };
+    this.outputs = outputs;
+    this.tones = tones;
+    this.mix = limiter;
+    this.buses = buses;
+    this.sends = this.connectWindows(context, buses, { A: tones.A.input, B: tones.B.input });
+    this.context = context;
+    for (const slot of SYNTH_SLOTS) this.updateModulation(slot);
+    context.addEventListener('statechange', () => {
+      if (this.context === context) this.onStateChange?.(context.state);
+    });
+    return context;
+  }
+
+  private connectWindows(
+    context: AudioContext, buses: Record<PlayingWindow, GainNode>, targets: Record<SynthSlot, AudioNode>,
+  ): WindowRoutes {
     const sends = {
       upper: { A: context.createGain(), B: context.createGain() },
       lower: { A: context.createGain(), B: context.createGain() },
@@ -221,19 +318,9 @@ export class Synth {
       for (const slot of SYNTH_SLOTS) {
         const send = sends[window][slot];
         send.gain.value = Number(this.routes[window] === slot);
-        buses[window].connect(send);
-        send.connect(tones[slot].input);
+        buses[window].connect(send).connect(targets[slot]);
       }
     }
-    this.outputs = outputs;
-    this.tones = tones;
-    this.mix = limiter;
-    this.buses = buses;
-    this.sends = sends;
-    this.context = context;
-    context.addEventListener('statechange', () => {
-      if (this.context === context) this.onStateChange?.(context.state);
-    });
-    return context;
+    return sends;
   }
 }

@@ -1,6 +1,9 @@
+export type PlaybackLoop = { start: number; length: number };
+export type BarTiming = { beat: number; revision: number; length: number; offset: number; signature: string };
+
 export type TransportSnapshot =
   | { state: 'waiting' | 'lost' }
-  | { state: 'stopped' | 'playing'; bpm: number; beat: number; revision: number };
+  | { state: 'stopped' | 'playing'; bpm: number; beat: number; revision: number; bars?: BarTiming; loop?: PlaybackLoop };
 
 export interface TransportSource {
   read(now: number): TransportSnapshot;

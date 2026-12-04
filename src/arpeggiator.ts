@@ -1,17 +1,10 @@
-import { DEFAULT_VELOCITY, type NoteEvent, type PlayingWindow } from './instrument.ts';
+import { DEFAULT_VELOCITY, type PlayingWindow } from './instrument.ts';
 import type { TransportSnapshot } from './transport.ts';
 
-export const ARP_DIVISIONS = [1, 0.5, 0.25, 1 / 3] as const;
-const LOOKAHEAD_MS = 40;
-const GRID_EPSILON = 1e-8;
+import { LOOKAHEAD_MS, nextGridStep, type NoteAttack, type NoteRelease, type SequenceOutput } from './step-sequencer.ts';
 
-type Attack = Extract<NoteEvent, { type: 'noteOn' }>;
-type Release = Extract<NoteEvent, { type: 'noteOff' }>;
-type Step = { index: number; at: number; until: number; attack: Attack; release: Release; cancelAudio: () => void };
-type ArpOutput = {
-  scheduleAudio: (event: Attack, at: number, until: number) => () => void;
-  playMidi: (event: NoteEvent) => void;
-};
+export const ARP_DIVISIONS = [1, 0.5, 0.25, 1 / 3] as const;
+type Step = { index: number; at: number; until: number; attack: NoteAttack; release: NoteRelease; cancelAudio: () => void };
 
 export function arpStartPitches(chord: readonly number[], scale: readonly number[]): number[] {
   const classes = new Set([...chord].sort((a, b) => a - b).map(note => note % 12));
@@ -32,7 +25,7 @@ export class Arpeggiator {
   readonly settings = { direction: 0, octaves: 1, division: 1, gate: 50 };
   private enabled = false;
   private readonly slot: PlayingWindow;
-  private readonly output: ArpOutput;
+  private readonly output: SequenceOutput;
   private revision?: number;
   private division?: number;
   private firstStep?: number;
@@ -45,7 +38,7 @@ export class Arpeggiator {
   private pending?: Step;
   private active?: Step;
 
-  constructor(slot: PlayingWindow, output: ArpOutput) {
+  constructor(slot: PlayingWindow, output: SequenceOutput) {
     this.slot = slot;
     this.output = output;
   }
@@ -109,11 +102,9 @@ export class Arpeggiator {
       this.firstStep = undefined;
       this.restartRequested = false;
     }
-    const stepAtOrAfterBeat = Math.ceil(transport.beat / division - GRID_EPSILON);
-    const index = Math.max(stepAtOrAfterBeat, (this.lastStep ?? -Infinity) + 1);
-    const msPerBeat = 60_000 / transport.bpm;
-    const at = now + Math.max(0, (index * division - transport.beat) * msPerBeat);
-    if (at - now <= LOOKAHEAD_MS) {
+    const { index, at, msPerBeat } = nextGridStep(transport, division, now, this.lastStep);
+    const insideLoop = !transport.loop || index * division < transport.loop.start + transport.loop.length - 1e-7;
+    if (at - now <= LOOKAHEAD_MS && insideLoop) {
       const firstStep = this.firstStep ?? index;
       const pitches = arpPitches(this.chord, this.settings.octaves, this.settings.direction, this.selectedPitch);
       const note = pitches[(index - firstStep) % pitches.length];
@@ -133,8 +124,8 @@ export class Arpeggiator {
         && Math.abs(pending.at - at) < 3 && Math.abs(pending.until - at - duration) < 3) return;
     this.cancelPending();
     const voice = 'arp:' + this.serial++;
-    const attack: Attack = { type: 'noteOn', window: this.slot, voice, note, timbre: 'harp', velocity: DEFAULT_VELOCITY };
-    const release: Release = { type: 'noteOff', window: this.slot, voice, note };
+    const attack: NoteAttack = { type: 'noteOn', window: this.slot, voice, note, timbre: 'harp', velocity: DEFAULT_VELOCITY };
+    const release: NoteRelease = { type: 'noteOff', window: this.slot, voice, note };
     const until = at + duration;
     this.pending = { index, at, until, attack, release, cancelAudio: this.output.scheduleAudio(attack, at, until) };
   }

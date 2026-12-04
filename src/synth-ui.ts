@@ -1,119 +1,166 @@
 import type { Synth } from './audio.ts';
-import { percent, type PerformanceKnobs } from './performance-knobs.ts';
-import { MODELS, OPEN_CUTOFF, type Modulation, type SynthModel, type SynthSlot } from './synth-patch.ts';
+import { createKnob, renderKnobs } from './module-knobs.ts';
+import { MODELS, SYNTH_ENVELOPES, SYNTH_MODULATION, type Envelope, type SynthModel, type SynthSlot } from './synth-patch.ts';
 
-const names = { classic: 'Классика', sine: 'Синус', triangle: 'Треугольник', guitar: 'Электрогитара' };
-const cutoffAt = (percent: number) => Math.round(200 * (OPEN_CUTOFF / 200) ** (percent / 100));
-const cutoffPosition = (hertz: number) => 100 * Math.log(hertz / 200) / Math.log(OPEN_CUTOFF / 200);
+const names = { classic: 'Классика', sine: 'Синус', triangle: 'Треугольник', guitar: 'Электрогитара', harpsichord: 'Клавесин' };
+export const percent = (value: number) => value + '%';
+const time = (milliseconds: number) => milliseconds < 1000 ? milliseconds + ' мс' : milliseconds / 1000 + ' с';
 
-function choice(labelText: string, values: readonly (readonly [string, string])[], host: HTMLElement): HTMLSelectElement {
-  const label = document.createElement('label');
-  label.textContent = labelText;
-  const select = document.createElement('select');
-  for (const [value, name] of values) select.add(new Option(name, value));
-  label.append(select);
-  host.append(label);
-  return select;
+const envelopeControls = [
+  { key: 'attack', label: 'A', min: 1, max: 1000, format: time },
+  { key: 'decay', label: 'D', min: 1, max: 2000, format: time },
+  { key: 'sustain', label: 'S', min: 0, max: 100, format: percent },
+  { key: 'release', label: 'R', min: 1, max: 3000, format: time },
+] as const;
+
+function drawEnvelope(canvas: HTMLCanvasElement, synth: Synth, slot: SynthSlot, settings: Envelope): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const { width, height } = canvas;
+  const bottom = height - 12;
+  const top = 12;
+  const trace = synth.envelopeTrace(slot);
+  const weights = [settings.attack, settings.decay, settings.release].map(value => Math.sqrt(value) + 10);
+  const scale = (width - 24) * 0.8 / weights.reduce((sum, weight) => sum + weight, 0);
+  const sustainLength = (width - 24) * 0.2;
+  const peak = 12 + weights[0] * scale;
+  const sustain = peak + weights[1] * scale;
+  const release = sustain + sustainLength;
+  const sustainY = bottom - (bottom - top) * settings.sustain / 100;
+  const points = [[12, bottom], [peak, top], [sustain, sustainY], [release, sustainY], [width - 12, bottom]];
+  ctx.clearRect(0, 0, width, height);
+  ctx.strokeStyle = '#675366';
+  ctx.beginPath();
+  ctx.moveTo(12, bottom);
+  ctx.lineTo(width - 12, bottom);
+  ctx.stroke();
+
+  ctx.beginPath();
+  for (const [index, [x, y]] of points.entries()) {
+    if (index === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = '#f4ab79';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.lineWidth = 1;
+
+  if (trace) {
+    const { now, voice } = trace;
+    const age = (now - voice.startedAt) * 1000;
+    const { attack, decay, release: tail } = voice.envelope;
+    const phase = now >= voice.releaseAt ? 3 : age < attack ? 0 : age < attack + decay ? 1 : 2;
+    const progress = [
+      age / attack, (age - attack) / decay, (age - attack - decay) / 280, (now - voice.releaseAt) * 1000 / tail,
+    ][phase];
+    const fraction = Math.min(1, Math.max(0, progress));
+    const [x0, y0] = points[phase];
+    const [x1, y1] = points[phase + 1];
+    ctx.beginPath();
+    ctx.arc(x0 + (x1 - x0) * fraction, y0 + (y1 - y0) * fraction, 4, 0, 2 * Math.PI);
+    ctx.fillStyle = '#fff2e2';
+    ctx.fill();
+  }
 }
 
-function parameters(host: HTMLElement): HTMLDivElement {
-  const group = document.createElement('div');
-  group.className = 'synth-parameters';
-  host.append(group);
-  return group;
-}
-
-export function mountSynthEditor(
-  host: HTMLElement, synth: Synth, slot: SynthSlot, knobs: PerformanceKnobs, modelChanged: () => void,
-): void {
+export function mountSynthEditor(host: HTMLElement, synth: Synth, slot: SynthSlot, modelChanged: () => void): void {
   const patch = synth.patches[slot];
-  const model = choice('Тембр', MODELS.map(id => [id, names[id]]), host);
+  const heading = document.createElement('div');
+  heading.className = 'synth-heading';
+  const name = document.createElement('h2');
+  name.textContent = slot;
+  const pitch = createKnob({
+    label: 'Pitch', reset: 0, min: -12, max: 12, format: value => (value > 0 ? '+' : '') + value + ' пт',
+  }, patch.pitch, value => synth.setPitch(slot, value));
+  pitch.element.querySelector('input')!.setAttribute('aria-label', 'Pitch ' + slot + ' (полутоны)');
+  heading.append(name, pitch.element);
+
+  const canvas = document.createElement('canvas');
+  canvas.className = 'envelope-graph';
+  canvas.width = 520;
+  canvas.height = 96;
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', 'Огибающая ADSR ' + slot);
+  const envelope = document.createElement('div');
+  envelope.className = 'direct-knobs envelope-knobs';
+
+  const label = document.createElement('label');
+  label.textContent = 'Инструмент';
+  const model = document.createElement('select');
+  model.setAttribute('aria-label', 'Инструмент ' + slot);
+  for (const id of MODELS) model.add(new Option(names[id], id));
+  label.append(model);
+  const modulation = document.createElement('div');
+  modulation.className = 'direct-knobs';
+
   const message = document.createElement('p');
   message.className = 'synth-status';
   message.setAttribute('role', 'status');
-  host.append(message);
-  const groups = new Map<SynthModel, HTMLElement>();
-  const envelopeControls = [
-    ['attack', 'Атака', 20], ['decay', 'Спад', 25], ['sustain', 'Сустейн', 0], ['release', 'Релиз', 20],
-  ] as const;
+  const envelopeRow = document.createElement('div');
+  envelopeRow.className = 'synth-row synth-envelope';
+  envelopeRow.append(canvas, envelope);
+  const instrumentRow = document.createElement('div');
+  instrumentRow.className = 'synth-row synth-model';
+  instrumentRow.append(label, modulation);
+  host.append(heading, envelopeRow, instrumentRow, message);
 
-  for (const id of ['classic', 'sine', 'triangle'] as const) {
-    const group = parameters(host);
-    groups.set(id, group);
-    for (const [key, label, min] of envelopeControls) {
-      knobs.add(group, {
-        id: slot + '.' + id + '.' + key, label, name: label + ' ' + slot, model: names[id],
-        min, max: 400, format: percent, active: () => patch.model === id,
-        read: () => patch.envelopes[id][key],
-        write: value => { patch.envelopes[id][key] = value; },
-      });
+  const draw = () => drawEnvelope(canvas, synth, slot, patch.envelopes[patch.model]);
+  let animation = 0;
+  let hadTrace = false;
+  function paint(): void {
+    const active = Boolean(synth.envelopeTrace(slot));
+    if (active || hadTrace) draw();
+    hadTrace = active;
+    animation = requestAnimationFrame(paint);
+  }
+  const visibility = new IntersectionObserver(([entry]) => {
+    cancelAnimationFrame(animation);
+    if (entry.isIntersecting) {
+      draw();
+      paint();
     }
-  }
-
-  const strings = parameters(host);
-  groups.set('guitar', strings);
-  const stringControls = [
-    ['brightness', 'Яркость щипка', 1200, 8000, 50, (v: number) => v + ' Гц'],
-    ['ring', 'Длительность звона', 0.2, 4, 0.05, (v: number) => v + ' с'],
-    ['damping', 'Глушение', 25, 400, 5, (v: number) => v + ' мс'],
-    ['drive', 'Перегруз', 0, 100, 1, percent],
-  ] as const;
-  for (const [key, label, min, max, step, format] of stringControls) {
-    knobs.add(strings, {
-      id: slot + '.guitar.' + key, label, name: label + ' ' + slot, model: names.guitar,
-      min, max, step, format, active: () => patch.model === 'guitar',
-      read: () => patch.guitar[key], write: value => { patch.guitar[key] = value; },
-    });
-  }
-
-  const tone = parameters(host);
-  knobs.add(tone, {
-    id: slot + '.cutoff', label: 'Частота среза', name: 'Срез ' + slot, min: 0, max: 100,
-    read: () => cutoffPosition(patch.tone.cutoff),
-    write: value => {
-      patch.tone.cutoff = cutoffAt(value);
-      synth.updateTone(slot);
-    },
-    format: value => cutoffAt(value) + ' Гц',
   });
-  const toneControls = [
-    ['resonance', 'Резонанс', 0.707, 2.507, 0.1, (v: number) => v.toFixed(2)],
-    ['rate', 'Скорость LFO', 0.1, 5, 0.1, (v: number) => v.toFixed(1) + ' Гц'],
-    ['depth', 'Глубина LFO', 0, 100, 1, percent],
-  ] as const;
-  for (const [key, label, min, max, step, format] of toneControls) {
-    knobs.add(tone, {
-      id: slot + '.' + key, label, name: label + ' ' + slot, min, max, step, format,
-      read: () => patch.tone[key], write: value => {
-        patch.tone[key] = value;
-        synth.updateTone(slot);
-      },
-    });
-  }
+  visibility.observe(canvas);
 
-  const destination = choice('Модуляция', [['chorus', 'Хорус'], ['filter', 'Фильтр']], host);
-  destination.value = patch.tone.modulation;
-  destination.addEventListener('change', () => {
-    patch.tone.modulation = destination.value as Modulation;
-    synth.updateTone(slot);
-  });
-
+  let cancelEnvelopeDrag = () => {};
+  let cancelModulationDrag = () => {};
   function refresh(): void {
     model.value = patch.model;
-    for (const [id, group] of groups) group.hidden = id !== patch.model;
-    knobs.refresh();
+    cancelEnvelopeDrag();
+    cancelModulationDrag();
+    const current = patch.model;
+    cancelEnvelopeDrag = renderKnobs(envelope, patch.envelopes[current],
+      envelopeControls.map(spec => ({ ...spec, reset: SYNTH_ENVELOPES[current][spec.key] })), draw);
+    const vibrato = { key: 'vibrato', label: 'Vibrato', reset: 0, min: 0, max: 100, format: percent } as const;
+    const update = () => synth.updateModulation(slot);
+    switch (current) {
+      case 'harpsichord':
+        cancelModulationDrag = renderKnobs(modulation, patch.modulation.harpsichord, [
+          { key: 'octaveRegister', label: '4′', reset: SYNTH_MODULATION.harpsichord.octaveRegister, min: 0, max: 100, format: percent },
+          { key: 'pluck', label: 'Щипок', reset: SYNTH_MODULATION.harpsichord.pluck, min: 0, max: 100, format: percent },
+        ], update);
+        break;
+      case 'guitar':
+        cancelModulationDrag = renderKnobs(modulation, patch.modulation.guitar,
+          [{ key: 'drive', label: 'Drive', reset: SYNTH_MODULATION.guitar.drive, min: 0, max: 100, format: percent }, vibrato], update);
+        break;
+      default:
+        cancelModulationDrag = renderKnobs(modulation, patch.modulation[current],
+          [vibrato, { key: 'chorus', label: 'Chorus', reset: 0, min: 0, max: 100, format: percent }], update);
+    }
+    draw();
   }
 
   model.addEventListener('change', async () => {
     const next = model.value as SynthModel;
     model.disabled = true;
-    message.textContent = next === 'guitar' ? 'Загрузка электрогитары…' : '';
+    message.textContent = next === 'guitar' || next === 'harpsichord' ? names[next] + ' загружается…' : '';
     try {
       await synth.selectModel(slot, next);
       modelChanged();
       message.textContent = '';
     } catch {
-      message.textContent = 'Не удалось загрузить электрогитару. Попробуйте выбрать её ещё раз.';
+      message.textContent = 'Не удалось загрузить тембр «' + names[next] + '». Попробуйте выбрать его ещё раз.';
     } finally {
       model.disabled = false;
       refresh();

@@ -149,7 +149,7 @@ export async function startReceiver({
       active?.terminate();
       emit('status', 'Pairing reset. Waiting for browser');
     },
-    transport(position, tempo, playing, numerator, denominator, beat, units, ppq) {
+    transport(position, tempo, playing, numerator, denominator, beat, units, ppq, looping, loopStart, loopLength) {
       if (!Number.isFinite(position) || !Number.isFinite(tempo) || tempo <= 0 ||
           (playing !== 0 && playing !== 1)) return;
       if (snapshot?.playing && !playing) {
@@ -162,7 +162,9 @@ export async function startReceiver({
         Number.isInteger(beat) && beat >= 1 && beat <= numerator &&
         Number.isFinite(unitsPerBeat) && Number.isFinite(units) && units >= 0 && units < unitsPerBeat;
       const meter = validMeter ? { numerator, denominator, offset: beat - 1 + units / unitsPerBeat } : undefined;
-      snapshot = { type: 'transport', position, tempo, playing: playing === 1, at: performance.now(), meter };
+      const loop = looping === 1 && Number.isFinite(loopStart) && Number.isFinite(loopLength)
+        && loopLength > 0 && Number.isFinite(loopStart + loopLength) ? { start: loopStart, length: loopLength } : undefined;
+      snapshot = { type: 'transport', position, tempo, playing: playing === 1, at: performance.now(), meter, loop };
       send(snapshot);
     },
     async close() {
