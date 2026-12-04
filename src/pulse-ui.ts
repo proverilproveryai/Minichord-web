@@ -5,9 +5,14 @@ import { createKnob } from './module-knobs.ts';
 const labels: Record<PulseRing, string> = { bass: 'Бас', middle: 'Середина', top: 'Верх' };
 const shortLabels: Record<PulseRing, string> = { bass: 'Бас', middle: 'Сер.', top: 'Верх' };
 const radii = [46, 33, 20];
-const colors = ['#f4ab79', '#9ad9c9', '#c4b5ef'];
+const defaultColors = ['#f4ab79', '#9ad9c9', '#c4b5ef'];
 
 export function mountPulse(host: HTMLElement, knobs: HTMLElement, pulse: EuclideanPulse, sync: () => void) {
+  const style = getComputedStyle(host);
+  const colors = PULSE_RINGS.map((ring, index) =>
+    style.getPropertyValue('--instrument-ring-' + ring).trim() || defaultColors[index]);
+  const axis = style.getPropertyValue('--instrument-graph-axis').trim() || '#675366';
+  const active = style.getPropertyValue('--instrument-graph-active').trim() || '#fff2e2';
   const panel = document.createElement('div');
   panel.className = 'pulse';
   const display = document.createElement('canvas');
@@ -151,7 +156,7 @@ export function mountPulse(host: HTMLElement, knobs: HTMLElement, pulse: Euclide
       const radius = radii[index];
       const muted = pulse.isMuted(ring);
       ctx.beginPath();
-      ctx.strokeStyle = '#675366';
+      ctx.strokeStyle = axis;
       ctx.lineWidth = 0.75;
       ctx.arc(0, 0, radius, 0, 2 * Math.PI);
       ctx.stroke();
@@ -161,10 +166,10 @@ export function mountPulse(host: HTMLElement, knobs: HTMLElement, pulse: Euclide
         const playing = playhead === step && pulse.currentHits.includes(ring);
         ctx.beginPath();
         ctx.arc(Math.cos(angle) * radius, Math.sin(angle) * radius, playing ? 4.8 : hit ? 3.3 : 1.8, 0, 2 * Math.PI);
-        ctx.fillStyle = playing ? '#fff2e2' : hit ? colors[index] : '#675366';
+        ctx.fillStyle = playing ? active : hit ? colors[index] : axis;
         ctx.fill();
         if (playhead === step && !playing) {
-          ctx.strokeStyle = '#fff2e2';
+          ctx.strokeStyle = active;
           ctx.stroke();
         }
       }

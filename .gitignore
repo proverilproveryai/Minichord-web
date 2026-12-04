@@ -2,5 +2,9 @@ node_modules/
 dist/
 .DS_Store
 dist-max/
+dist-lab/
+/lab/.taste-skill/
+/test-results/
+/playwright-report/
 /public/faust/
 /DEVELOPMENT_PLAN.md

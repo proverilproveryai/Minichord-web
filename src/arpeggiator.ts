@@ -1,5 +1,6 @@
 import { DEFAULT_VELOCITY, type PlayingWindow } from './instrument.ts';
 import type { TransportSnapshot } from './transport.ts';
+import type { ArpStep } from './performance-events.ts';
 
 import { LOOKAHEAD_MS, nextGridStep, type NoteAttack, type NoteRelease, type SequenceOutput } from './step-sequencer.ts';
 
@@ -26,6 +27,7 @@ export class Arpeggiator {
   private enabled = false;
   private readonly slot: PlayingWindow;
   private readonly output: SequenceOutput;
+  private readonly onStep?: (step: ArpStep) => void;
   private revision?: number;
   private division?: number;
   private firstStep?: number;
@@ -38,9 +40,10 @@ export class Arpeggiator {
   private pending?: Step;
   private active?: Step;
 
-  constructor(slot: PlayingWindow, output: SequenceOutput) {
+  constructor(slot: PlayingWindow, output: SequenceOutput, onStep?: (step: ArpStep) => void) {
     this.slot = slot;
     this.output = output;
+    this.onStep = onStep;
   }
 
   get armed(): boolean { return this.enabled; }
@@ -143,6 +146,7 @@ export class Arpeggiator {
     this.firstStep ??= step.index;
     this.output.playMidi(step.attack);
     this.active = step;
+    this.onStep?.({ index: step.index, division: ARP_DIVISIONS[this.settings.division], note: step.attack.note, at: step.at });
   }
 
   private cancelPending(): void {

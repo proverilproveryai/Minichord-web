@@ -13,7 +13,8 @@ const envelopeControls = [
   { key: 'release', label: 'R', min: 1, max: 3000, format: time },
 ] as const;
 
-function drawEnvelope(canvas: HTMLCanvasElement, synth: Synth, slot: SynthSlot, settings: Envelope): void {
+function drawEnvelope(canvas: HTMLCanvasElement, synth: Synth, slot: SynthSlot, settings: Envelope,
+  colors: { axis: string; trace: string; active: string }): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const { width, height } = canvas;
@@ -29,7 +30,7 @@ function drawEnvelope(canvas: HTMLCanvasElement, synth: Synth, slot: SynthSlot, 
   const sustainY = bottom - (bottom - top) * settings.sustain / 100;
   const points = [[12, bottom], [peak, top], [sustain, sustainY], [release, sustainY], [width - 12, bottom]];
   ctx.clearRect(0, 0, width, height);
-  ctx.strokeStyle = '#675366';
+  ctx.strokeStyle = colors.axis;
   ctx.beginPath();
   ctx.moveTo(12, bottom);
   ctx.lineTo(width - 12, bottom);
@@ -40,7 +41,7 @@ function drawEnvelope(canvas: HTMLCanvasElement, synth: Synth, slot: SynthSlot, 
     if (index === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   }
-  ctx.strokeStyle = '#f4ab79';
+  ctx.strokeStyle = colors.trace;
   ctx.lineWidth = 2.5;
   ctx.stroke();
   ctx.lineWidth = 1;
@@ -58,7 +59,7 @@ function drawEnvelope(canvas: HTMLCanvasElement, synth: Synth, slot: SynthSlot, 
     const [x1, y1] = points[phase + 1];
     ctx.beginPath();
     ctx.arc(x0 + (x1 - x0) * fraction, y0 + (y1 - y0) * fraction, 4, 0, 2 * Math.PI);
-    ctx.fillStyle = '#fff2e2';
+    ctx.fillStyle = colors.active;
     ctx.fill();
   }
 }
@@ -104,7 +105,13 @@ export function mountSynthEditor(host: HTMLElement, synth: Synth, slot: SynthSlo
   instrumentRow.append(label, modulation);
   host.append(heading, envelopeRow, instrumentRow, message);
 
-  const draw = () => drawEnvelope(canvas, synth, slot, patch.envelopes[patch.model]);
+  const style = getComputedStyle(host);
+  const colors = {
+    axis: style.getPropertyValue('--instrument-graph-axis').trim() || '#675366',
+    trace: style.getPropertyValue('--instrument-graph-trace').trim() || '#f4ab79',
+    active: style.getPropertyValue('--instrument-graph-active').trim() || '#fff2e2',
+  };
+  const draw = () => drawEnvelope(canvas, synth, slot, patch.envelopes[patch.model], colors);
   let animation = 0;
   let hadTrace = false;
   function paint(): void {

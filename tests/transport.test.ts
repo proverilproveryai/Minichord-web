@@ -3,6 +3,7 @@ import test from 'node:test';
 import { ARP_DIVISIONS, Arpeggiator, arpPitches, arpStartPitches } from '../src/arpeggiator.ts';
 import { LiveTransport } from '../src/live-transport.ts';
 import { InternalTransport, type TransportSnapshot } from '../src/transport.ts';
+import type { ArpStep } from '../src/performance-events.ts';
 import { scaleRoots, type NoteEvent, type PlayingWindow } from '../src/instrument.ts';
 
 const c = [48, 52, 55, 60];
@@ -14,7 +15,7 @@ function tickArp(arp: Arpeggiator, snapshot: TransportSnapshot, now: number, cho
   arp.update(snapshot, now);
 }
 
-function fixture() {
+function fixture(onStep?: (step: ArpStep) => void) {
   const events: NoteEvent[] = [];
   const audio: Array<{ at: number; until: number; note: number; cancelled: boolean }> = [];
   const createArp = (slot: PlayingWindow) => new Arpeggiator(slot, {
@@ -24,7 +25,7 @@ function fixture() {
       return () => { voice.cancelled = true; };
     },
     playMidi(event) { events.push(event); },
-  });
+  }, onStep);
   return { createArp, audio, events };
 }
 
@@ -166,7 +167,8 @@ test('Live revision cancels a pre-scheduled attack while an ordinary tempo updat
 });
 
 test('a clock stall skips expired steps without sending delayed MIDI bursts', () => {
-  const { createArp, events } = fixture();
+  const steps: ArpStep[] = [];
+  const { createArp, events } = fixture(step => steps.push(step));
   const arp = createArp('lower');
   const transport = new InternalTransport();
   transport.start(0);
@@ -174,10 +176,14 @@ test('a clock stall skips expired steps without sending delayed MIDI bursts', ()
   const tick = (now: number) => tickArp(arp, transport.read(now), now, c);
   tick(0);
   tick(220);
+  assert.deepEqual(steps.map(step => ({ ...step, index: step.index + 1 })),
+    [{ index: 1, division: 0.5, note: 48, at: 0 }]);
   tick(720);
   assert.deepEqual(events.map(event => event.type), ['noteOn', 'noteOff']);
+  assert.equal(steps.length, 1);
   tick(750);
   assert.deepEqual(events.map(event => event.note), [48, 48, 60]);
+  assert.deepEqual(steps[1], { index: 3, division: 0.5, note: 60, at: 750 });
 });
 
 test('start pads omit duplicate pitch classes and notes outside the common mode', () => {

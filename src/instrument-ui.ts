@@ -7,14 +7,15 @@ import type { LiveSessionChanged } from './live-session.ts';
 import { mountPlayingWindow } from './performance-ui.ts';
 import { Arpeggiator } from './arpeggiator.ts';
 import { EuclideanPulse } from './euclidean-pulse.ts';
-import { InternalTransport } from './transport.ts';
+import { InternalTransport, type TransportSnapshot } from './transport.ts';
 import { mountPitchBend } from './pitch-bend.ts';
+import type { PerformanceEvent } from './performance-events.ts';
 
 function element<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
 }
 
-export function mountInstrument(suspendOnBlur: boolean): {
+export function mountInstrument(suspendOnBlur: boolean, observer?: (event: PerformanceEvent) => void): {
   silence: () => void;
   openChords: () => void;
 } {
@@ -50,9 +51,13 @@ export function mountInstrument(suspendOnBlur: boolean): {
   if (transport instanceof InternalTransport) application.dataset.clock = 'internal';
   const sequenceOutput = {
     scheduleAudio: synth.scheduleNote.bind(synth),
-    playMidi: (event: NoteEvent) => midi.play([event]),
+    playMidi: (event: NoteEvent) => {
+      midi.play([event]);
+      if (observer) publish({ type: 'notes', at: performance.now(), notes: [event] });
+    },
   };
-  const arp = new Arpeggiator('lower', sequenceOutput);
+  const arp = new Arpeggiator('lower', sequenceOutput,
+    observer && (step => publish({ type: 'arp', ...step })));
   const pulse = new EuclideanPulse('lower', sequenceOutput);
   pulse.setHarmony(harmony.current.chord);
   arp.setHarmony(harmony.current.chord, harmony.roots);
@@ -68,12 +73,30 @@ export function mountInstrument(suspendOnBlur: boolean): {
   });
   const { upper, lower } = windows;
   let arpTimer: number | undefined;
+  let lastTransport: Extract<PerformanceEvent, { type: 'transport' }> | undefined;
+
+  function publish(event: PerformanceEvent): void {
+    if (observer) queueMicrotask(() => observer(event));
+  }
+
+  function publishTransport(at: number, snapshot: TransportSnapshot): void {
+    const arpArmed = arp.armed && snapshot.state === 'playing';
+    const previous = lastTransport?.snapshot;
+    if (lastTransport && previous?.state === snapshot.state && lastTransport.arpArmed === arpArmed) {
+      if (!('bpm' in snapshot)) return;
+      if (previous && 'bpm' in previous && previous.bpm === snapshot.bpm
+          && previous.revision === snapshot.revision && at - lastTransport.at < 250) return;
+    }
+    lastTransport = { type: 'transport', at, snapshot, arpArmed };
+    publish(lastTransport);
+  }
 
   function runArps(now = performance.now()): void {
     window.clearTimeout(arpTimer);
     const snapshot = transport.read(now);
     if ('bpm' in snapshot) synth.effects.setTempo(snapshot.bpm);
     if (application.dataset.transport !== snapshot.state) application.dataset.transport = snapshot.state;
+    if (observer) publishTransport(now, snapshot);
     const arpWasArmed = arp.armed;
     const pulseWasArmed = pulse.armed;
     const pulseStep = pulse.currentStep;
@@ -90,6 +113,7 @@ export function mountInstrument(suspendOnBlur: boolean): {
   function play(events: readonly NoteEvent[], audioDelay?: number): void {
     synth.play(events, audioDelay);
     midi.play(events);
+    if (observer && events.length) publish({ type: 'notes', at: performance.now(), notes: events });
   }
 
   function refreshHarmony(): void {
@@ -97,6 +121,7 @@ export function mountInstrument(suspendOnBlur: boolean): {
     pulse.setHarmony(harmony.current.chord);
     upper.refresh();
     lower.refresh();
+    if (observer) publish({ type: 'chord', at: performance.now(), harmony: harmony.current });
     runArps();
   }
 
@@ -117,6 +142,7 @@ export function mountInstrument(suspendOnBlur: boolean): {
     lower.silence(keepArpsArmed);
     synth.silence();
     midi.silence();
+    if (observer) publish({ type: 'silence', at: performance.now() });
     runArps();
   }
 
@@ -209,6 +235,7 @@ export function mountInstrument(suspendOnBlur: boolean): {
     }
   });
 
+  if (observer) publish({ type: 'chord', at: performance.now(), harmony: harmony.current });
   runArps();
   return { silence, openChords };
 }
