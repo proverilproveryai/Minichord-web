@@ -1,5 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test';
-import { transform } from 'esbuild';
+import { build, transform } from 'esbuild';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
@@ -222,6 +222,12 @@ test('responsive iPhone and iPad surfaces retain touch controls', async ({ brows
         expect(graph.x + graph.width).toBeLessThan(controls.x);
         await noOverflow(page);
         await screenshot(page, 'mobile-filter-' + width);
+        await page.locator('#tab-fx-ambience').tap();
+        await page.getByRole('button', { name: 'Reclock', exact: true }).tap();
+        await page.locator('#reverb-knobs').scrollIntoViewIfNeeded();
+        await expect(page.locator('#reverb-knobs').getByRole('slider')).toHaveCount(3);
+        await noOverflow(page);
+        await screenshot(page, 'mobile-reclock-' + width);
       }
     } finally { await context.close(); }
   }
@@ -404,6 +410,153 @@ test('Vintage Poly loads and retains separate modulation controls on A and B', a
     await page.locator('#audio').click();
     await expect(page.locator('#audio')).toHaveText('Звук включён');
   }
+});
+
+test('Room, Reclock and Stereo Phaser retain separate settings per channel and insert', async ({ page, browserName }) => {
+  await open(page);
+  await page.locator('#tab-effects').click();
+  await page.locator('#tab-fx-ambience').click();
+  const channel = page.locator('#fx-channel');
+  const room = page.getByRole('button', { name: 'Room', exact: true });
+  const reclock = page.getByRole('button', { name: 'Reclock', exact: true });
+  const reverb = page.locator('#reverb-knobs');
+  const clock = reverb.getByRole('slider', { name: 'Clock' });
+  await expect(room).toHaveAttribute('aria-pressed', 'true');
+  await reverb.getByRole('slider', { name: 'Уровень' }).fill('64');
+  await reclock.click();
+  await clock.press('Home');
+  await expect(clock).toHaveAttribute('aria-valuetext', '500 Гц');
+  await channel.selectOption('B');
+  await expect(room).toHaveAttribute('aria-pressed', 'true');
+  await reclock.click();
+  await expect(clock).toHaveValue('55');
+  await channel.selectOption('A');
+  await expect(clock).toHaveValue('0');
+  await room.click();
+  await expect(reverb.getByRole('slider', { name: 'Уровень' })).toHaveValue('64');
+  await reclock.click();
+  await screenshot(page, browserName + '-reclock');
+
+  for (const [tab, depth] of [['FX1', '28'], ['FX2', '36'], ['FX3', '72']]) {
+    await page.locator('#tab-fx-' + tab).click();
+    await page.locator('#fx-' + tab + '-type').selectOption('phaser');
+    const panel = page.locator('#fx-' + tab);
+    await expect(panel.getByRole('slider', { name: 'Rate' })).toHaveValue('0.22');
+    await panel.getByRole('slider', { name: 'Depth' }).fill(depth);
+  }
+  await channel.selectOption('B');
+  await expect(page.locator('#fx-FX3-type')).toHaveValue('bypass');
+  await channel.selectOption('A');
+  await expect(page.locator('#fx-FX3').getByRole('slider', { name: 'Depth' })).toHaveValue('72');
+  await page.locator('#tab-fx-FX1').click();
+  await expect(page.locator('#fx-FX1').getByRole('slider', { name: 'Depth' })).toHaveValue('28');
+});
+
+for (const fallback of [false, true]) {
+  test('Reclock starts in ' + (fallback ? 'ScriptProcessor' : 'AudioWorklet'), async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium');
+    await page.addInitScript(useFallback => {
+      const observed = { scripts: 0, reclockWorklets: 0 };
+      Object.assign(window, { observed });
+      if (useFallback) {
+        Object.defineProperty(AudioContext.prototype, 'audioWorklet', { get: () => undefined });
+        const create = AudioContext.prototype.createScriptProcessor;
+        AudioContext.prototype.createScriptProcessor = function (...args) {
+          const node = create.apply(this, args);
+          observed.scripts++;
+          return node;
+        };
+      } else {
+        window.AudioWorkletNode = class extends window.AudioWorkletNode {
+          constructor(...args: ConstructorParameters<typeof AudioWorkletNode>) {
+            super(...args);
+            if (args[1] === 'webchordus-reclock') observed.reclockWorklets++;
+          }
+        };
+      }
+    }, fallback);
+    const observed = () => page.evaluate(() => (window as any).observed as { scripts: number; reclockWorklets: number });
+    await open(page);
+    await page.locator('#tab-effects').click();
+    await page.locator('#tab-fx-ambience').click();
+    await page.locator('#audio').click();
+    await expect(page.locator('#audio')).toHaveText('Звук включён');
+    const before = await observed();
+    await page.getByRole('button', { name: 'Reclock', exact: true }).click();
+    await expect.poll(observed).toEqual(fallback
+      ? { ...before, scripts: before.scripts + 1 }
+      : { ...before, reclockWorklets: before.reclockWorklets + 1 });
+    await expect(page.locator('#reverb-status')).toBeHidden();
+  });
+}
+
+test('offline Reclock preserves the dry signal at zero mix and Phaser modulates in stereo', async ({ page }) => {
+  await page.goto('/');
+  test.skip(!await page.evaluate(() => typeof OfflineAudioContext === 'function'));
+  const bundle = await build({
+    stdin: {
+      contents: "export { createStereoPhaser } from './phaser.ts'; export { createReverb, createReverbSettings } from './reverb.ts';",
+      resolveDir: resolve('src'),
+    },
+    bundle: true, format: 'iife', globalName: 'PadEffects', write: false,
+    plugins: [{
+      name: 'read-offline-audio-sources',
+      setup(builder) {
+        builder.onResolve({ filter: /^\.\// }, ({ path }) => path === './reclock-node.ts'
+          ? { path, external: true }
+          : { path, namespace: 'audio-source' });
+        builder.onLoad({ filter: /.*/, namespace: 'audio-source' }, async ({ path }) => ({
+          contents: await readFile(resolve('src', path), 'utf8'),
+          loader: 'ts',
+        }));
+      },
+    }],
+  });
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const result = await page.evaluate(async () => {
+    const { createStereoPhaser, createReverb, createReverbSettings } = (window as any).PadEffects;
+    const dryContext = new OfflineAudioContext(1, 4096, 48_000);
+    const pulse = dryContext.createConstantSource();
+    pulse.offset.value = 0.25;
+    const reverb = await createReverb(dryContext, pulse, async () =>
+      Object.assign(dryContext.createGain(), { start() {}, setParamValue() {} }), () => {});
+    const settings = createReverbSettings();
+    settings.mode = 'reclock';
+    settings.reclock.mix = 0;
+    reverb.update(settings);
+    reverb.output.connect(dryContext.destination);
+    pulse.start();
+    const dry = (await dryContext.startRendering()).getChannelData(0);
+
+    const context = new OfflineAudioContext(2, 48_000 * 3, 48_000);
+    const tone = context.createOscillator();
+    tone.frequency.value = 480;
+    const phaser = createStereoPhaser(context);
+    phaser.update(0.5, 0.65);
+    const dryMix = context.createGain();
+    dryMix.gain.value = 0.6;
+    const wetMix = context.createGain();
+    wetMix.gain.value = 0.4;
+    tone.connect(dryMix).connect(context.destination);
+    tone.connect(phaser.input);
+    phaser.output.connect(wetMix).connect(context.destination);
+    tone.start();
+    const buffer = await context.startRendering();
+    const [left, right] = [buffer.getChannelData(0), buffer.getChannelData(1)];
+    const rmsDelta = (a: Float32Array, b: Float32Array, startA: number, startB: number) => {
+      let sum = 0;
+      for (let i = 0; i < 2400; i++) sum += (a[startA + i] - b[startB + i]) ** 2;
+      return Math.sqrt(sum / 2400);
+    };
+    return {
+      dryExact: dry.every(value => value === 0.25),
+      stereo: rmsDelta(left, right, 24_000, 24_000),
+      movement: rmsDelta(left, left, 24_000, 72_000),
+    };
+  });
+  expect(result.dryExact).toBe(true);
+  expect(result.stereo).toBeGreaterThan(0.08);
+  expect(result.movement).toBeGreaterThan(0.08);
 });
 
 test('Atlas uses Canvas 2D with readable stationary states in reduced motion', async ({ page, browserName }) => {

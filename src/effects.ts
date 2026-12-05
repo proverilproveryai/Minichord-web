@@ -1,21 +1,21 @@
 import { createFilter, FILTER_DEFAULTS } from './filter.ts';
 import { loadFaustEffect } from './faust-audio.ts';
-import { createTailLimiter, effectGains, type MixMode } from './effect-mix.ts';
+import { effectGains } from './effect-mix.ts';
 import { createInsertSettings, createInsertStage, type CreateShimmerNode } from './insert-effects.ts';
 import { SYNTH_SLOTS, type SynthSlot } from './synth-patch.ts';
+import { createReverb, createReverbSettings } from './reverb.ts';
 
 export const INSERT_SLOTS = ['FX1', 'FX2', 'FX3'] as const;
 export type InsertSlot = (typeof INSERT_SLOTS)[number];
 export const FX_DEFAULTS = {
   filter: FILTER_DEFAULTS,
   delay: { mix: 0, division: 0.75, feedback: 35 },
-  reverb: { level: 0, tail: 1.8 },
 };
 const createSettings = () => ({
   filter: { ...FX_DEFAULTS.filter },
   inserts: { FX1: createInsertSettings(), FX2: createInsertSettings(), FX3: createInsertSettings() },
   delay: { ...FX_DEFAULTS.delay },
-  reverb: { ...FX_DEFAULTS.reverb },
+  reverb: createReverbSettings(),
 });
 type Settings = ReturnType<typeof createSettings>;
 type EffectFactory = Awaited<ReturnType<typeof loadFaustEffect>>;
@@ -23,7 +23,7 @@ type EffectFactory = Awaited<ReturnType<typeof loadFaustEffect>>;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 export const delaySeconds = (division: number, bpm: number) => clamp(60 * division / bpm, 0.005, 3);
 
-async function createAmbience(context: AudioContext, input: AudioNode, factory: EffectFactory, mode: MixMode) {
+async function createDelay(context: AudioContext, input: AudioNode, factory: EffectFactory) {
   const output = context.createGain();
   const dry = context.createGain();
   const wet = context.createGain();
@@ -36,8 +36,7 @@ async function createAmbience(context: AudioContext, input: AudioNode, factory: 
   input.connect(dry).connect(output);
   input.connect(stereo);
   wet.connect(output);
-  if (mode === 'additive') node.connect(createTailLimiter(context)).connect(wet);
-  else node.connect(wet);
+  node.connect(wet);
   let started = false;
   return {
     output,
@@ -47,7 +46,7 @@ async function createAmbience(context: AudioContext, input: AudioNode, factory: 
         started = true;
       }
       const now = context.currentTime;
-      const gains = effectGains(mode, value);
+      const gains = effectGains('crossfade', value);
       wet.gain.setTargetAtTime(gains.wet, now, 0.015);
       dry.gain.setTargetAtTime(gains.dry, now, 0.015);
     },
@@ -57,14 +56,14 @@ async function createAmbience(context: AudioContext, input: AudioNode, factory: 
 
 async function createChain(
   context: AudioContext, input: AudioNode, output: AudioNode, delayFactory: EffectFactory, reverbFactory: EffectFactory,
-  createShimmerNode: CreateShimmerNode, onInsertStatus: (insert: InsertSlot) => void,
+  createShimmerNode: CreateShimmerNode, onInsertStatus: (insert: InsertSlot) => void, onReverbStatus: () => void,
 ) {
   const filter = createFilter(context, input);
   const FX1 = createInsertStage(context, filter.output, createShimmerNode, () => onInsertStatus('FX1'));
   const FX2 = createInsertStage(context, FX1.output, createShimmerNode, () => onInsertStatus('FX2'));
   const FX3 = createInsertStage(context, FX2.output, createShimmerNode, () => onInsertStatus('FX3'));
-  const delay = await createAmbience(context, FX3.output, delayFactory, 'crossfade');
-  const reverb = await createAmbience(context, delay.output, reverbFactory, 'additive');
+  const delay = await createDelay(context, FX3.output, delayFactory);
+  const reverb = await createReverb(context, delay.output, reverbFactory, onReverbStatus);
   reverb.output.connect(output);
   return { filter, inserts: { FX1, FX2, FX3 }, delay, reverb };
 }
@@ -72,6 +71,7 @@ async function createChain(
 export class EffectsBus {
   readonly settings = { A: createSettings(), B: createSettings() };
   onInsertStatus?: (slot: SynthSlot, insert: InsertSlot) => void;
+  onReverbStatus?: (slot: SynthSlot) => void;
   private tempo = 120;
   sampleRate = 48_000;
   private shimmerFactory?: ReturnType<typeof loadFaustEffect>;
@@ -91,8 +91,9 @@ export class EffectsBus {
     for (const slot of SYNTH_SLOTS) {
       this.chains[slot] = await createChain(context, slots[slot], mix, delay, reverb, createShimmerNode, insert => {
         this.onInsertStatus?.(slot, insert);
-      });
+      }, () => this.onReverbStatus?.(slot));
       for (const section of ['filter', ...INSERT_SLOTS, 'delay', 'reverb'] as const) this.update(slot, section);
+      this.onReverbStatus?.(slot);
     }
   }
 
@@ -111,6 +112,10 @@ export class EffectsBus {
 
   insertStatus(slot: SynthSlot, insert: InsertSlot) {
     return this.chains[slot]?.inserts[insert].status ?? 'ready';
+  }
+
+  reverbStatus(slot: SynthSlot) {
+    return this.chains[slot]?.reverb.status ?? 'ready';
   }
 
   update(slot: SynthSlot, section: Exclude<keyof Settings, 'inserts'> | InsertSlot): void {
@@ -132,8 +137,7 @@ export class EffectsBus {
         chain.delay.setLevel(settings.delay.mix);
         break;
       case 'reverb':
-        chain.reverb.setParam('/webchordus-reverb/tail', settings.reverb.tail);
-        chain.reverb.setLevel(settings.reverb.level);
+        chain.reverb.update(settings.reverb);
         break;
       default:
         chain.inserts[section].update(settings.inserts[section]);

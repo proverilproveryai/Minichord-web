@@ -383,6 +383,16 @@ a:focus-visible { outline: 2px solid #fff2e2; outline-offset: 2px; }
 .fx-panel > .direct-knobs { grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr)); max-inline-size: 18rem; }
 .fx-ambience { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .45rem; }
 .fx-ambience fieldset { align-self: stretch; }
+#fx-ambience { container-type: inline-size; }
+.reclock-knobs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.reclock-knobs .knob-value { max-inline-size: 100%; overflow-wrap: anywhere; }
+@container (max-width: 390px) {
+  .fx-ambience { grid-template-columns: minmax(0, 1fr); }
+  .fx-ambience > span { display: none; }
+}
+@media (max-height: 430px) and (orientation: landscape) {
+  .fx-ambience fieldset { gap: .35rem; padding-block: 4px; }
+}
 @media (max-width: 680px) {
   .synth-columns { grid-template-columns: minmax(0, 1fr); }
 }

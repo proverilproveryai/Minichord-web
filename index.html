@@ -215,7 +215,12 @@
             <span aria-hidden="true">›</span>
             <fieldset>
               <legend>Reverb</legend>
+              <div id="reverb-mode" class="segments" role="group" aria-label="Режим реверберации">
+                <button type="button" data-value="room" aria-pressed="true">Room</button>
+                <button type="button" data-value="reclock" aria-pressed="false">Reclock</button>
+              </div>
               <div id="reverb-knobs" class="direct-knobs"></div>
+              <p id="reverb-status" class="fx-status" role="status" hidden></p>
             </fieldset>
           </div>
         </div>

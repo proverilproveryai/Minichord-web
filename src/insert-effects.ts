@@ -1,4 +1,5 @@
 import { createStereoChorus } from './chorus.ts';
+import { createStereoPhaser } from './phaser.ts';
 import { createTailLimiter, effectGains } from './effect-mix.ts';
 import type { loadFaustEffect } from './faust-audio.ts';
 
@@ -6,6 +7,7 @@ export const INSERT_EFFECTS = {
   bypass: 'Обход',
   overdrive: 'Overdrive',
   chorus: 'Chorus',
+  phaser: 'Stereo Phaser',
   shimmer: 'Shimmer',
   saturator: 'Saturator',
 };
@@ -15,6 +17,7 @@ export type InsertStatus = 'ready' | 'loading' | 'error';
 export const INSERT_DEFAULTS = {
   overdrive: { drive: 35, mix: 75 },
   chorus: { rate: 0.7, depth: 35, mix: 30 },
+  phaser: { rate: 0.22, depth: 55, mix: 40 },
   shimmer: { feedback: 35, level: 25 },
   saturator: { drive: 25, mix: 50 },
 };
@@ -186,6 +189,17 @@ export function createInsertStage(
         case 'chorus':
           attach(createChorus(context));
           break;
+        case 'phaser': {
+          const effect = createStereoPhaser(context);
+          attach({
+            ...effect,
+            update({ phaser }) {
+              effect.update(phaser.rate, phaser.depth / 100);
+              return phaser.mix;
+            },
+          });
+          break;
+        }
         case 'overdrive':
         case 'saturator':
           attach(createDrive(context, kind));

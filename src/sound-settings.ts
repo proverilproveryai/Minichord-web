@@ -4,6 +4,8 @@ import { INSERT_DEFAULTS, INSERT_EFFECTS, type InsertEffect, type InsertSettings
 import { mountFilterEditor } from './filter-ui.ts';
 import { PLAYING_WINDOWS } from './instrument.ts';
 import { createKnob, renderKnobs } from './module-knobs.ts';
+import { RECLOCK_DEFAULTS, reclockFrequency } from './reclock.ts';
+import { ROOM_DEFAULTS, type ReverbMode } from './reverb.ts';
 import { SYNTH_SLOTS, type SynthSlot } from './synth-patch.ts';
 import { mountSynthEditor, percent } from './synth-ui.ts';
 
@@ -51,6 +53,58 @@ function mountEffects(synth: Synth): void {
 
   const cancels = new Map<string, () => void>();
   const choices = new Map<InsertSlot, HTMLSelectElement>();
+  const reverbKnobs = element('reverb-knobs');
+  const reverbModes = element('reverb-mode').querySelectorAll<HTMLButtonElement>('button');
+  let displayedSampleRate = synth.effects.sampleRate;
+
+  function updateReverbStatus(): void {
+    const status = synth.effects.reverbStatus(slot);
+    const message = element('reverb-status');
+    message.hidden = status === 'ready';
+    message.textContent = status === 'loading' ? 'Загрузка Reclock…'
+      : status === 'error' ? 'Reclock недоступен. Переключитесь на Room и обратно, чтобы повторить.' : '';
+  }
+
+  function showReverb(): void {
+    displayedSampleRate = synth.effects.sampleRate;
+    const current = slot;
+    const settings = synth.effects.settings[current].reverb;
+    const update = () => synth.effects.update(current, 'reverb');
+    const seconds = (value: number) => value.toFixed(1) + ' с';
+    for (const button of reverbModes) button.setAttribute('aria-pressed', String(button.dataset.value === settings.mode));
+    cancels.get('reverb')?.();
+    reverbKnobs.classList.toggle('reclock-knobs', settings.mode === 'reclock');
+    const cancel = settings.mode === 'room'
+      ? renderKnobs(reverbKnobs, settings.room, [
+        { key: 'tail', label: 'Затухание', reset: ROOM_DEFAULTS.tail, min: 0.5, max: 6, step: 0.1, format: seconds },
+        { key: 'level', label: 'Уровень', reset: ROOM_DEFAULTS.level, min: 0, max: 100, format: percent },
+      ], update)
+      : renderKnobs(reverbKnobs, settings.reclock, [
+        { key: 'clock', label: 'Clock', reset: RECLOCK_DEFAULTS.clock, min: 0, max: 100,
+          format: value => {
+            const hz = reclockFrequency(value, synth.effects.sampleRate);
+            return hz < 1000 ? Math.round(hz) + ' Гц' : (hz / 1000).toFixed(1) + ' кГц';
+          } },
+        { key: 'decay', label: 'Decay', reset: RECLOCK_DEFAULTS.decay, min: 0.5, max: 6, step: 0.1, format: seconds },
+        { key: 'mix', label: 'Mix', reset: RECLOCK_DEFAULTS.mix, min: 0, max: 100, format: percent },
+      ], update);
+    cancels.set('reverb', cancel);
+    updateReverbStatus();
+  }
+
+  for (const button of reverbModes) button.addEventListener('click', () => {
+    const reverb = synth.effects.settings[slot].reverb;
+    const mode = button.dataset.value as ReverbMode;
+    if (reverb.mode === mode) return;
+    reverb.mode = mode;
+    synth.effects.update(slot, 'reverb');
+    showReverb();
+  });
+  synth.effects.onReverbStatus = changed => {
+    if (changed !== slot) return;
+    if (displayedSampleRate !== synth.effects.sampleRate) showReverb();
+    else updateReverbStatus();
+  };
 
   function updateInsertStatus(section: InsertSlot): void {
     const status = synth.effects.insertStatus(slot, section);
@@ -94,16 +148,12 @@ function mountEffects(synth: Synth): void {
     for (const insert of INSERT_SLOTS) syncInsert(insert);
     division.value = String(settings.delay.division);
     cancels.get('delay')?.();
-    cancels.get('reverb')?.();
     const current = slot;
     cancels.set('delay', renderKnobs(element('delay-knobs'), settings.delay, [
       { key: 'feedback', label: 'Feedback', reset: FX_DEFAULTS.delay.feedback, min: 0, max: 75, format: percent },
       { key: 'mix', label: 'Mix', reset: FX_DEFAULTS.delay.mix, min: 0, max: 100, format: percent },
     ], () => synth.effects.update(current, 'delay')));
-    cancels.set('reverb', renderKnobs(element('reverb-knobs'), settings.reverb, [
-      { key: 'tail', label: 'Затухание', reset: FX_DEFAULTS.reverb.tail, min: 0.5, max: 6, step: 0.1, format: value => value.toFixed(1) + ' с' },
-      { key: 'level', label: 'Уровень', reset: FX_DEFAULTS.reverb.level, min: 0, max: 100, format: percent },
-    ], () => synth.effects.update(current, 'reverb')));
+    showReverb();
   }
 
   function showSection(index: number, focus = false): void {
@@ -137,6 +187,14 @@ function mountEffects(synth: Synth): void {
 }
 
 function mountInsertKnobs(host: HTMLElement, settings: InsertSettings, update: () => void): () => void {
+  if (settings.type === 'phaser') {
+    const defaults = INSERT_DEFAULTS.phaser;
+    return renderKnobs(host, settings.phaser, [
+      { key: 'rate', label: 'Rate', reset: defaults.rate, min: 0.05, max: 3, step: 0.01, format: value => value.toFixed(2) + ' Гц' },
+      { key: 'depth', label: 'Depth', reset: defaults.depth, min: 0, max: 100, format: percent },
+      { key: 'mix', label: 'Mix', reset: defaults.mix, min: 0, max: 100, format: percent },
+    ], update);
+  }
   if (settings.type === 'chorus') {
     return renderKnobs(host, settings.chorus, [
       { key: 'rate', label: 'Rate', reset: INSERT_DEFAULTS.chorus.rate, min: 0.1, max: 5, step: 0.1, format: value => value.toFixed(1) + ' Гц' },
